@@ -136,5 +136,37 @@ func _init() -> void:
 				s.spawn_at(m.spawn(team, slot), m)
 				ok = ok and s._blocked_points(s.pos, s.yaw, m) == 0
 		check(ok, "%s: all 40 spawn places are clear" % slug)
+	dark_ground()
 	print("%d checks, %d failed" % [count, failed])
 	quit(1 if failed else 0)
+
+func dark_ground() -> void:
+	print("Darkened ground")
+	for slug: String in ["farmland", "ruined_town", "deep_forest", "mountain_pass"]:
+		var m := Terrain.load_map(slug)
+		var same := 0
+		var hidden := 0
+		var dice := RandomNumberGenerator.new()
+		dice.seed = 11
+		var t0 := Time.get_ticks_msec()
+		var eye := Vector3.ZERO
+		for k in 5:
+			var x := m.size * dice.randf_range(0.3, 0.7)
+			var z := m.size * dice.randf_range(0.3, 0.7)
+			while m.solid(x, z):
+				x += 3.0
+			eye = Vector3(x, m.height(x, z) + 2.6, z)
+			var seen := SightMap.sweep(m, eye, 400.0)
+			for j in 400:
+				var w := dice.randi() % SightMap.WAYS
+				var row := dice.randi_range(3, 99)
+				var a := TAU * (w + 0.5) / SightMap.WAYS
+				var p := Vector3(eye.x + cos(a) * row * 4.0, 0, eye.z + sin(a) * row * 4.0)
+				if p.x < 5 or p.z < 5 or p.x > m.size - 5 or p.z > m.size - 5 or m.building_at(p.x, p.z) >= 0:
+					same += 1
+					continue
+				p.y = m.height(p.x, p.z) + SightMap.TALL
+				var real := m.line_of_sight(eye, p)
+				hidden += int(not real)
+				same += int(real == (seen[row * SightMap.WAYS + w] > 0))
+		check(same >= 1960, "%s: dark ground matches the server's sight rule in %.1f%% of 2000 spots, %d hidden (%d ms each)" % [slug, same / 20.0, hidden, (Time.get_ticks_msec() - t0) / 5])

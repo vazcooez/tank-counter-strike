@@ -29,6 +29,9 @@ func _ready() -> void:
 	theme = Style.theme()
 	font = ThemeDB.fallback_font
 	_make_map()
+	var map := MiniMap.new()
+	map.hud = self
+	add_child(map)
 	shop = Shop.new()
 	shop.client = game.client
 	shop.visible = false
@@ -288,7 +291,6 @@ func _draw() -> void:
 		_on_foot(c)
 	else:
 		_watching(c)
-	_map(c)
 	_score(c)
 	_money(c)
 	var y := 40.0
@@ -406,13 +408,6 @@ func _tag(at: Vector3, text: String, team: int, px: int, wide: float, tall: floa
 	if Rect2(Vector2.ZERO, size).grow(60).has_point(p):
 		_text(p + Vector2(-120, 0), text, px, Style.team(team), HORIZONTAL_ALIGNMENT_CENTER, 240)
 
-## Map marks: Red is a diamond and Blue a circle, so the teams differ by shape as well as color.
-func _mark(p: Vector2, team: int, r: float, col: Color) -> void:
-	if team == 0:
-		draw_colored_polygon(PackedVector2Array([p + Vector2(0, -r * 1.25), p + Vector2(r * 1.25, 0), p + Vector2(0, r * 1.25), p + Vector2(-r * 1.25, 0)]), col)
-	else:
-		draw_circle(p, r, col)
-
 func _sight_frame() -> void:
 	var m := size * 0.5
 	var r := size.y * 0.46
@@ -516,44 +511,6 @@ func _shells(me: TankSim) -> void:
 		_text(r.position + Vector2(0, 31), str(me.shells[i]), 21, col, HORIZONTAL_ALIGNMENT_RIGHT, w - 10)
 		if on and me.reload > 0:
 			draw_rect(Rect2(r.position + Vector2(0, 42), Vector2(w * (1.0 - me.reload / me.reload_time()), 4)), Color(0.95, 0.6, 0.3))
-
-func _map(c: GameClient) -> void:
-	var s := 238.0
-	var o := size - Vector2(s + 24, s + 24)
-	var k := s / c.terrain.size
-	draw_rect(Rect2(o - Vector2(3, 3), Vector2(s + 6, s + 6)), PANEL)
-	draw_texture_rect(map_image, Rect2(o, Vector2(s, s)), false)
-	var at := func(p: Vector3) -> Vector2: return o + Vector2(p.x, p.z) * k
-	var view: Vector2 = at.call(game.cam_focus)
-	if c.living:
-		var pts := PackedVector2Array()
-		for i in 49:
-			pts.append((view + Vector2.from_angle(TAU * i / 48) * c.rig.sight() * k).clamp(o, o + Vector2(s, s)))
-		draw_polyline(pts, Color(1, 1, 1, 0.55), 1.2, true)
-	if c.round_info.phase == Defs.BUY and c.me.hold.z > 0:
-		draw_arc(o + Vector2(c.me.hold.x, c.me.hold.y) * k, c.me.hold.z * k, 0, TAU, 32, Style.GOLD, 1.5, true)
-	for p: Array in pings:
-		draw_arc(at.call(p[0]), 5 + 8 * (1 - p[1] / 2.5), 0, TAU, 20, Color(1, 0.8, 0.3, minf(1, p[1] / 2.5)), 2, true)
-	var foe := Style.team(1 - c.view_team())
-	for p: Array in spots:
-		_mark(o + p[0] * k, 1 - c.view_team(), 3.2, Color(foe, 0.7))
-	for id: int in ghosts:
-		if not c.remotes.has(id):
-			_mark(at.call(ghosts[id][0]), ghosts[id][1], 3.6, Color(foe, 0.15 + 0.1 * ghosts[id][2]))
-	for r: GameClient.Remote in c.remotes.values():
-		if r.sim.alive:
-			_mark(at.call(r.sim.pos), r.sim.team, 3.6, Style.team(r.sim.team))
-		else:
-			draw_line(at.call(r.sim.pos) - Vector2(3, 3), at.call(r.sim.pos) + Vector2(3, 3), Color(0.1, 0.1, 0.1), 2)
-	for w: GameClient.Walker in c.walkers.values():
-		draw_circle(at.call(w.man.pos), 2.0, Style.team(c.roster.get(w.id, {}).get("team", 0)))
-	if c.living:
-		if not c.rig.inside and c.me.alive:
-			draw_rect(Rect2(at.call(c.me.pos) - Vector2(3, 3), Vector2(6, 6)), INK, false, 1.5)
-		draw_set_transform(view, -(c.me.yaw if c.rig.inside else c.rig.driver.yaw))
-		draw_colored_polygon(PackedVector2Array([Vector2(0, -11), Vector2(8, 9), Vector2(0, 5), Vector2(-8, 9)]), Color(0, 0, 0, 0.75))
-		draw_colored_polygon(PackedVector2Array([Vector2(0, -8), Vector2(5.5, 6), Vector2(0, 3), Vector2(-5.5, 6)]), Color.WHITE)
-		draw_set_transform(Vector2.ZERO)
 
 func _score(c: GameClient) -> void:
 	var alive := [0, 0]

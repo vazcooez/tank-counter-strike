@@ -21,6 +21,8 @@ A MATCH
 - To repair, stop, climb out, and hold the repair key beside the broken part.
   On foot you can be killed by shells, machine guns and tanks that drive over you.
 - Your team's tanks are painted bright and the enemy's dark. Every tank shows its player's name.
+- Dark ground is out of your sight: too far, or behind a hill, a house or forest. Enemies there are hidden.
+- The map turns with your tank: up is where your tank points. N marks north.
 - You only see enemies that you can really see. Teammates' sightings show on the map.
 
 CONTROLS (change them under Settings)
