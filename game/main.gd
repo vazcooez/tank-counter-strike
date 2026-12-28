@@ -44,6 +44,7 @@ func _serve() -> void:
 		get_tree().quit(1)
 		return
 	s.server_name = options.get("name", "Tank server")
+	s.hosted = options.has("hosted")
 	var err := s.start(net, map, int(options.get("port", Defs.PORT)))
 	if err != OK:
 		printerr("Could not open port %s: %s" % [options.get("port", Defs.PORT), error_string(err)])

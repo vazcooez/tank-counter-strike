@@ -57,13 +57,17 @@ func _host(map: String) -> void:
 	var args := ["--headless"]
 	if OS.has_feature("editor"):
 		args += ["--path", ProjectSettings.globalize_path("res://")]
-	args += ["--", "--server", "--map", map]
+	args += ["--", "--server", "--hosted", "--map", map]
 	server_pid = OS.create_process(OS.get_executable_path(), args)
 	if server_pid <= 0:
 		menu.say("Could not start the server.")
 		return
 	menu.say("Starting the server...")
 	await get_tree().create_timer(1.5).timeout
+	if not OS.is_process_running(server_pid):
+		server_pid = -1
+		menu.say("Could not start the server. Another one may already be running on this PC: join 127.0.0.1, or close it first.")
+		return
 	_join("127.0.0.1")
 
 func _join(address: String) -> void:

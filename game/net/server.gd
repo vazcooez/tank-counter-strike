@@ -30,6 +30,8 @@ class Player:
 var net: Net
 var terrain: Terrain
 var players: Dictionary = {}       # peer -> Player
+var hosted := false                # started from the game: stop when everyone is gone, even if that game crashed
+var empty_for := 0.0
 var tanks: Array = []
 var by_id: Dictionary = {}
 var shells: Array = []
@@ -181,6 +183,11 @@ func _physics_process(_dt: float) -> void:
 	if tick % 30 == 0:
 		for p: Player in players.values():
 			p.messages = 0
+	if hosted:
+		empty_for = 0.0 if players.size() > 0 else empty_for + Defs.TICK
+		if empty_for > 20.0:
+			print("Nobody is here, stopping.")
+			get_tree().quit()
 	var took := Time.get_ticks_usec() - t0
 	busy_us += took
 	busy_max = maxi(busy_max, took)
