@@ -143,7 +143,7 @@ static func hit_tank(shell: Shell, step: Vector3, tank: TankSim, rng: RandomNumb
 			grown.h = box.h + Vector3.ONE * 0.1        # fragments travel beside the shell
 			var q := _ray_tank(tank, grown, o, d)
 			if not q.is_empty() and q[1] > t and q[0] < t + 3.5:
-				out.parts[box.part] = maxf(out.parts.get(box.part, 0.0), base)
+				out.parts[box.part] = maxf(out.parts.get(box.part, 0.0), base * soften(tank, box.part))
 		return out
 	return out
 
@@ -157,11 +157,17 @@ static func _blast(tank: TankSim, at: Vector3, radius: float, parts: Dictionary,
 			p = Basis(Vector3.UP, tank.turret).transposed() * (at - tank.turret_pivot())
 		var gap := (p - p.clamp(box.c - box.h, box.c + box.h)).length()
 		if gap < radius:
-			parts[box.part] = rng.randf_range(45.0, 70.0) * (1.0 - 0.6 * gap / radius) * soften(tank, box.part)
+			parts[box.part] = rng.randf_range(45.0, 70.0) * (1.0 - 0.6 * gap / radius) * soften(tank, box.part) * (0.6 if tank.items.has("sandbags") else 1.0)
 
-## Reinforced tracks take 40% more punishment.
+## Share of the damage a part takes: some equipment protects it.
 static func soften(tank: TankSim, part: int) -> float:
-	return 1.0 / 1.4 if part <= Defs.TRACK_R and tank.items.has("strong_tracks") else 1.0
+	if part <= Defs.TRACK_R:
+		return 1.0 / 1.4 if tank.items.has("strong_tracks") else 1.0
+	if part == Defs.AMMO:
+		return 1.0 / 1.5 if tank.items.has("wet_stowage") else 1.0
+	if part == Defs.FUEL:
+		return 1.0 / 1.5 if tank.items.has("fuel_seal") else 1.0
+	return 1.0
 
 ## Distance along a ray to a tank's outside, or INF. Wrecks count.
 static func reach(tank: TankSim, from: Vector3, dir: Vector3, far: float) -> float:

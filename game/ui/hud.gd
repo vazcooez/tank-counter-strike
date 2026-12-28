@@ -408,24 +408,10 @@ func _tag(at: Vector3, text: String, team: int, px: int, wide: float, tall: floa
 	if Rect2(Vector2.ZERO, size).grow(60).has_point(p):
 		_text(p + Vector2(-120, 0), text, px, Style.team(team), HORIZONTAL_ALIGNMENT_CENTER, 240)
 
+## Seen from the turret hatch: only the distance, under the aim mark.
 func _sight_frame() -> void:
-	var m := size * 0.5
-	var r := size.y * 0.46
-	var ring := PackedVector2Array()
-	for i in 65:
-		ring.append(m + Vector2.from_angle(TAU * i / 64) * r)
-	for i in 64:                       # everything outside the lens is black
-		var a := ring[i]
-		var b := ring[i + 1]
-		draw_colored_polygon(PackedVector2Array([a, b, m + (b - m) * 4.0, m + (a - m) * 4.0]), Color(0.01, 0.01, 0.01, 0.97))
-	draw_arc(m, r, 0, TAU, 96, Color(0, 0, 0, 0.8), 8, true)
-	for k in range(-4, 5):
-		if k != 0:
-			draw_line(m + Vector2(k * r * 0.12, -5), m + Vector2(k * r * 0.12, 5), Color(0, 0, 0, 0.7), 2)
-	draw_line(m + Vector2(-r, 0), m + Vector2(-r * 0.06, 0), Color(0, 0, 0, 0.55), 1.5)
-	draw_line(m + Vector2(r * 0.06, 0), m + Vector2(r, 0), Color(0, 0, 0, 0.55), 1.5)
-	draw_line(m + Vector2(0, r * 0.06), m + Vector2(0, r), Color(0, 0, 0, 0.55), 1.5)
-	_text(m + Vector2(-100, r * 0.68), "%d m" % roundi(game.client.me.pos.distance_to(game.aim_point)), 17, INK, HORIZONTAL_ALIGNMENT_CENTER, 200)
+	var far: float = game.client.me.pos.distance_to(game.aim_point)
+	_text(game.aim_mark() + Vector2(-100, 64), "%d m" % roundi(far) if far < 1400.0 else "sky", 17, INK, HORIZONTAL_ALIGNMENT_CENTER, 200)
 
 func _aim_marks(me: TankSim) -> void:
 	var mouse: Vector2 = game.aim_mark()

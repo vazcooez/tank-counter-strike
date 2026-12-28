@@ -775,6 +775,8 @@ func _act(p: Player) -> void:
 		_fire_mg(p)
 	if p.rig.inside:
 		p.work = []
+		if p.rig.driver.health < 100.0 and p.tank.items.has("first_aid"):
+			p.rig.driver.health = minf(100.0, p.rig.driver.health + 5.0 * Defs.TICK)
 		if i.douse and p.douse > 0 and p.tank.fire_time >= 0.0:
 			p.douse -= 1
 			p.tank.fire_time = -1.0
@@ -826,6 +828,8 @@ func _repair(p: Player, wanted: bool) -> void:
 		p.work = []
 		return
 	var seconds: float = Defs.REPAIR_S[part] * config.repair_multiplier / (1.4 if p.tank.items.has("toolkit") else 1.0)
+	if part <= Defs.TRACK_R and target.items.has("track_links"):
+		seconds /= 1.4
 	target.fix[part] += Defs.TICK / seconds
 	p.work = [target.id, part, minf(target.fix[part], 1.0)]
 	if target.fix[part] >= 1.0:
@@ -915,7 +919,7 @@ func _fire(p: Player) -> void:
 	var dir := (s.gun_dir() + Vector3(rng.randfn(0, spread), rng.randfn(0, spread), rng.randfn(0, spread))).normalized()
 	sh.vel = dir * float(s.spec.muzzle_ms)
 	shells.append(sh)
-	p.revealed = REVEAL_S
+	p.revealed = REVEAL_S * (0.5 if s.items.has("flash_hider") else 1.0)
 	for q: Player in _reachable():
 		if q.living() and q.team != p.team:
 			_look(q, p)
@@ -1172,7 +1176,7 @@ func _send_snapshots() -> void:
 	for p: Player in players.values():
 		if p.active and p.tank.present:
 			var one := PackedByteArray()
-			Wire.pack_other(one, p.rig, p.mg_shown > 0, terrain.size)
+			Wire.pack_other(one, p.rig, p.mg_shown > 0, terrain.size, p.tank.gear() | (Defs.GEAR_SMOKE if p.smoke > 0 else 0))
 			packed[p.id] = one
 		if p.living() and not p.rig.inside:
 			var one := PackedByteArray()

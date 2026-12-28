@@ -409,15 +409,17 @@ func tuning() -> void:
 	rod(0.17, 0.09, steel, Vector3(1.2, 0.4, 0.12), Vector3(0, 0, 90), g)
 	g.rotation_degrees.y = -32
 
-func optics() -> void:
-	var g := group(Vector3.ZERO, Vector3(0, -48, 0))
-	for z: float in [-0.42, 0.42]:
-		lathe([[0.0, -1.35], [0.2, -1.35], [0.25, -1.3], [0.25, -1.12], [0.17, -1.05], [0.17, -0.7], [0.30, -0.55], [0.30, 0.3], [0.37, 0.55], [0.40, 1.1], [0.44, 1.12], [0.44, 1.32], [0.36, 1.32], [0.36, 1.22]], olive if z < 0 else olive, Vector3(0, 0, z), Vector3(0, 0, -90), g)
-		lathe([[0.445, 1.14], [0.445, 1.2]], steel, Vector3(0, 0, z), Vector3(0, 0, -90), g)
-		lathe([[0.37, 1.2], [0.30, 1.235], [0.2, 1.262], [0.1, 1.275], [0, 1.28]], glass(Color(0.30, 0.13, 0.50)), Vector3(0, 0, z), Vector3(0, 0, -90), g)
-		lathe([[0.26, -1.3], [0.26, -1.14]], rubber, Vector3(0, 0, z), Vector3(0, 0, -90), g)
-	box(Vector3(0.7, 0.14, 0.5), dark, Vector3(-0.1, 0.05, 0), Vector3.ZERO, g)
-	rod(0.12, 0.2, steel, Vector3(-0.1, 0.18, 0), Vector3.ZERO, g)
+func optics() -> void:                        # a gun sight: one long tube with a coated lens
+	var g := group(Vector3.ZERO, Vector3(0, -40, 0))
+	lathe([[0.0, -1.7], [0.2, -1.7], [0.3, -1.62], [0.3, -1.38], [0.19, -1.28], [0.19, -0.75], [0.24, -0.72], [0.24, -0.35], [0.2, -0.32], [0.2, 0.55], [0.36, 0.85], [0.36, 1.32], [0.4, 1.34], [0.4, 1.5], [0.33, 1.5], [0.33, 1.4]], olive, Vector3.ZERO, Vector3(0, 0, -90), g)
+	lathe([[0.31, -1.66], [0.33, -1.6], [0.31, -1.4]], rubber, Vector3.ZERO, Vector3(0, 0, -90), g)
+	lathe([[0.34, 1.38], [0.27, 1.42], [0.18, 1.445], [0.09, 1.457], [0, 1.46]], glass(Color(0.34, 0.12, 0.52)), Vector3.ZERO, Vector3(0, 0, -90), g)
+	rod(0.13, 0.2, steel, Vector3(-0.53, 0.3, 0), Vector3.ZERO, g)
+	rod(0.13, 0.2, steel, Vector3(-0.53, 0, 0.3), Vector3(90, 0, 0), g)
+	for x: float in [-0.15, 0.4]:
+		box(Vector3(0.14, 0.5, 0.5), dark, Vector3(x, -0.04, 0), Vector3.ZERO, g, 0.05)
+		bolt(Vector3(x, 0.21, 0.0), Vector3.ZERO, g, 0.05)
+	box(Vector3(1.1, 0.1, 0.62), iron, Vector3(0.12, -0.32, 0), Vector3.ZERO, g)
 
 func periscope() -> void:
 	var g := group(Vector3.ZERO, Vector3(0, -20, 0))
@@ -533,3 +535,170 @@ func extinguisher() -> void:
 	rod(0.095, 0.02, paint(Color(0.9, 0.92, 0.88), 0.4), Vector3(0, 1.12, 0.21), Vector3(90, 0, 0), g)
 	hose([Vector3(-0.12, 1.12, 0), Vector3(-0.45, 1.15, 0.05), Vector3(-0.66, 0.75, 0.1), Vector3(-0.6, 0.1, 0.15), Vector3(-0.55, -0.35, 0.15)], 0.055, rubber, g)
 	lathe([[0.06, 0], [0.07, 0.1], [0.16, 0.5], [0.15, 0.5], [0.05, 0.1]], black, Vector3(-0.55, -0.32, 0.15), Vector3(180, 0, 0), g)
+
+func track_links() -> void:
+	var g := group(Vector3.ZERO, Vector3(12, -24, 0))
+	for i in 6:
+		var l := group(Vector3((i - 2.5) * 0.52, sin(i * 1.1) * 0.03, 0), Vector3(0, 0, sin(i * 1.7) * 5), g)
+		for z: float in [-0.52, 0.52]:
+			box(Vector3(0.42, 0.13, 0.62), iron, Vector3(0, 0, z), Vector3.ZERO, l, 0.03)
+			box(Vector3(0.1, 0.12, 0.58), steel, Vector3(0, 0.1, z), Vector3.ZERO, l, 0.03)
+		box(Vector3(0.34, 0.11, 0.42), iron, Vector3.ZERO, Vector3.ZERO, l, 0.02)
+		for z: float in [-0.12, 0.12]:
+			box(Vector3(0.2, 0.36, 0.08), dark, Vector3(0, 0.2, z), Vector3(z * 80, 0, 0), l, 0.03)
+		for z: float in [-0.7, -0.36, 0.36, 0.7]:
+			rod(0.085, 0.16, dark, Vector3(0.25, 0, z), Vector3(90, 0, 0), l)
+		rod(0.042, 1.78, steel, Vector3(0.25, 0, 0), Vector3(90, 0, 0), l)
+
+func sandbags() -> void:
+	var g := group(Vector3.ZERO, Vector3(0, -14, 0))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2
+	for row in 3:
+		for deep in 2:
+			for k in 3 - row:
+				var tone := rng.randf_range(0.85, 1.12)
+				var cloth := paint(Color(0.55, 0.45, 0.29) * tone, 0.95)
+				cloth.uv1_scale = Vector3.ONE * 3.0
+				var b := group(Vector3((k - (2 - row) * 0.5) * 1.12 + rng.randf_range(-0.04, 0.04), row * 0.36, deep * -0.62 + rng.randf_range(-0.04, 0.04)), Vector3(0, rng.randf_range(-6, 6), rng.randf_range(-4, 4)), g)
+				var pts := []
+				for i in 17:                      # a full sack, a little flat at the ends
+					var x := -1.0 + i / 8.0
+					pts.append([pow(1.0 - pow(absf(x), 3.2), 0.5) * 0.36 + (0.0 if absf(x) == 1.0 else 0.03), x * 0.55])
+				var sack := lathe(pts, cloth, Vector3.ZERO, Vector3(0, 0, -90), b, 28)
+				sack.scale = Vector3(0.62, 1, 1)
+				rod(0.055, 0.1, cloth, Vector3(0.6, 0.01, 0), Vector3(0, 0, 90), b)
+				lathe([[0.062, -0.02], [0.075, 0], [0.062, 0.02]], wood, Vector3(0.575, 0.01, 0), Vector3(0, 0, -90), b)
+				lathe([[0.05, 0], [0.16, 0.13], [0.15, 0.14], [0.04, 0.02]], cloth, Vector3(0.62, 0.01, 0), Vector3(0, 0, -90), b, 12)
+
+func gear(r: float, thick: float, teeth: int, mat: Material, at: Vector3, parent: Node3D, hole := 0.0) -> void:
+	lathe([[hole, -thick / 2], [r, -thick / 2], [r, thick / 2], [hole, thick / 2], [hole, -thick / 2]], mat, at, Vector3.ZERO, parent)
+	for k in teeth:
+		var a := TAU * k / teeth
+		box(Vector3(TAU * r / teeth * 0.95, thick, TAU * r / teeth * 0.5), mat, at + Vector3(cos(a), 0, sin(a)) * r * (1.0 + 1.2 / teeth), Vector3(0, 90 - rad_to_deg(a) + 90, 0), parent, 0.01)
+
+func power_traverse() -> void:
+	var g := group(Vector3.ZERO, Vector3(8, 0, 0))
+	gear(1.25, 0.2, 48, steel, Vector3(-0.55, 0, 0), g, 0.98)
+	lathe([[0.98, -0.2], [1.12, -0.2], [1.12, -0.1], [0.98, -0.1]], dark, Vector3(-0.55, 0, 0), Vector3.ZERO, g)
+	for k in 14:
+		bolt(Vector3(-0.55 + cos(k * TAU / 14) * 1.11, 0.1, sin(k * TAU / 14) * 1.11), Vector3.ZERO, g, 0.035)
+	gear(0.3, 0.26, 13, brass, Vector3(1.07, 0.02, 0), g, 0.05)
+	lathe([[0, 0], [0.34, 0], [0.36, 0.03], [0.36, 0.16], [0.3, 0.2], [0.3, 0.86], [0.27, 0.92], [0.14, 0.95], [0.14, 1.05], [0, 1.06]], olive, Vector3(1.07, 0.18, 0), Vector3.ZERO, g)
+	for k in 8:
+		bolt(Vector3(1.07 + cos(k * TAU / 8) * 0.33, 0.35, sin(k * TAU / 8) * 0.33), Vector3.ZERO, g, 0.025)
+	hose([Vector3(1.3, 0.85, 0.1), Vector3(1.65, 0.9, 0.2), Vector3(1.8, 0.45, 0.3), Vector3(2.0, 0.0, 0.3)], 0.05, rubber, g)
+	hose([Vector3(1.3, 0.65, 0.16), Vector3(1.5, 0.66, 0.3), Vector3(1.62, 0.3, 0.42), Vector3(1.8, -0.08, 0.45)], 0.05, rubber, g)
+
+func wide_tracks() -> void:
+	var g := group(Vector3.ZERO, Vector3(0, 62, 0))
+	for i in 4:
+		var l := group(Vector3((i - 1.5) * 0.56, 0, 0), Vector3.ZERO, g)
+		box(Vector3(0.5, 0.12, 1.5), iron, Vector3.ZERO, Vector3.ZERO, l, 0.03)
+		for z: float in [-1.0, 1.0]:              # the added width, bolted on outside
+			box(Vector3(0.5, 0.09, 0.8), sand, Vector3(0, 0, z * 1.13), Vector3(z * 3, 0, 0), l, 0.03)
+			box(Vector3(0.1, 0.16, 0.74), sand, Vector3(0, 0.1, z * 1.13), Vector3(z * 3, 0, 0), l, 0.03)
+			for x: float in [-0.15, 0.15]:
+				bolt(Vector3(x, 0.05, z * 0.84), Vector3.ZERO, l, 0.04)
+		box(Vector3(0.1, 0.17, 1.4), steel, Vector3(0, 0.1, 0), Vector3.ZERO, l, 0.03)
+		for z: float in [-0.2, 0.2]:
+			box(Vector3(0.24, 0.34, 0.1), dark, Vector3(0, 0.24, z), Vector3.ZERO, l, 0.03)
+		rod(0.05, 1.66, steel, Vector3(0.28, 0, 0), Vector3(90, 0, 0), l)
+
+func ready_rack() -> void:
+	var g := group(Vector3.ZERO, Vector3(0, -20, 0))
+	box(Vector3(2.9, 0.1, 0.72), olive, Vector3(0, -0.05, 0), Vector3.ZERO, g)
+	box(Vector3(2.9, 1.5, 0.07), olive, Vector3(0, 0.7, -0.36), Vector3.ZERO, g)
+	for x: float in [-1.42, 1.42]:
+		box(Vector3(0.07, 1.5, 0.72), olive, Vector3(x, 0.7, 0), Vector3.ZERO, g)
+	var ap := [[0.136, 1.31], [0.136, 1.48], [0.125, 1.6], [0.1, 1.73], [0.065, 1.85], [0.03, 1.93], [0, 1.97]]
+	var he := [[0.136, 1.31], [0.137, 1.55], [0.128, 1.66], [0.11, 1.76], [0.085, 1.84], [0.07, 1.87], [0.05, 1.98], [0, 2.0]]
+	for i in 6:
+		shell(Vector3(-1.15 + i * 0.46, 0, 0), he if i % 2 else ap, paint(Color(0.30, 0.34, 0.12), 0.4) if i % 2 else metal(Color(0.12, 0.125, 0.135), 0.33), Vector3.ZERO, g)
+		if i % 2:
+			lathe([[0.139, 1.42], [0.139, 1.5]], paint(Color(0.95, 0.72, 0.05), 0.5), Vector3(-1.15 + i * 0.46, 0, 0), Vector3.ZERO, g)
+	for y: float in [0.38, 0.98]:
+		box(Vector3(2.9, 0.11, 0.05), dark, Vector3(0, y, 0.25), Vector3.ZERO, g)
+		for i in 6:
+			box(Vector3(0.12, 0.15, 0.06), steel, Vector3(-1.15 + i * 0.46, y, 0.29), Vector3.ZERO, g)
+
+func wet_stowage() -> void:
+	var g := group(Vector3.ZERO, Vector3(0, 16, 0))
+	var water := glass(Color(0.06, 0.34, 0.50))
+	for z: float in [-0.62, 0.62]:
+		box(Vector3(2.7, 0.95, 0.06), sand, Vector3(0, 0, z), Vector3.ZERO, g)
+	for x: float in [-1.33, 1.33]:
+		box(Vector3(0.06, 0.95, 1.24), sand, Vector3(x, 0, 0), Vector3.ZERO, g)
+	for z: float in [-0.5, 0.5]:                   # water jackets on both sides of the shells
+		box(Vector3(2.55, 0.86, 0.16), water, Vector3(0, 0.02, z), Vector3.ZERO, g)
+	box(Vector3(2.6, 0.06, 1.2), dark, Vector3(0, -0.2, 0), Vector3.ZERO, g)
+	for i in 5:
+		for z: float in [-0.19, 0.19]:
+			rod(0.17, 0.5, brass, Vector3(-1.02 + i * 0.51, 0.22, z), Vector3.ZERO, g)
+			lathe([[0.17, 0], [0.155, 0.03], [0.08, 0.03], [0.07, 0.01], [0, 0.01]], brass, Vector3(-1.02 + i * 0.51, 0.47, z), Vector3.ZERO, g)
+	var lid := group(Vector3(0, 0.48, -0.65), Vector3(-22, 0, 0), g)
+	box(Vector3(2.7, 1.15, 0.07), sand, Vector3(0, 0.57, 0), Vector3.ZERO, lid)
+	box(Vector3(2.2, 0.08, 0.05), dark, Vector3(0, 0.3, 0.05), Vector3.ZERO, lid)
+	box(Vector3(2.2, 0.08, 0.05), dark, Vector3(0, 0.85, 0.05), Vector3.ZERO, lid)
+	for x: float in [-0.75, 0.75]:
+		box(Vector3(0.2, 0.26, 0.06), steel, Vector3(x, 0.32, 0.66), Vector3.ZERO, g)
+	rod(0.1, 0.12, red, Vector3(1.1, 0.5, 0.5), Vector3.ZERO, g)
+
+func flash_hider() -> void:
+	var g := group(Vector3.ZERO, Vector3(0, -34, 0))
+	rod(0.24, 1.7, dark, Vector3(-1.3, 0, 0), Vector3(0, 0, 90), g)
+	lathe([[0.25, -0.55], [0.34, -0.52], [0.34, -0.3], [0.28, -0.27], [0.28, -0.1], [0.36, 0.05], [0.6, 1.25], [0.62, 1.32], [0.56, 1.32], [0.53, 1.2], [0.2, 0.0]], iron, Vector3.ZERO, Vector3(0, 0, -90), g)
+	for k in 8:
+		bolt(Vector3(-0.41, cos(k * TAU / 8) * 0.33, sin(k * TAU / 8) * 0.33), Vector3(k * 45, 0, 0), g, 0.035)
+	for k in 9:                                 # slots that let the gas out sideways
+		var a := TAU * k / 9
+		box(Vector3(0.62, 0.02, 0.1), black, Vector3(0.68, cos(a) * 0.487, sin(a) * 0.487), Vector3(rad_to_deg(a), 0, 11.4), group(Vector3.ZERO, Vector3.ZERO, g), 0.004)
+
+func binoculars() -> void:
+	var g := group(Vector3.ZERO, Vector3(-62, 22, 0))        # lying flat, the big lenses toward us
+	for s: float in [-1.0, 1.0]:
+		var b := group(Vector3(s * 0.5, 0, 0), Vector3(0, 0, s * -4), g)
+		lathe([[0.0, -1.02], [0.16, -1.02], [0.24, -0.98], [0.25, -0.8], [0.17, -0.72], [0.17, -0.45]], black, Vector3(s * -0.13, 0, 0), Vector3.ZERO, b)
+		box(Vector3(0.68, 0.62, 0.46), black, Vector3(0.02 * s, -0.18, 0), Vector3.ZERO, b, 0.09)
+		lathe([[0.3, 0.08], [0.31, 0.2], [0.40, 0.85], [0.44, 0.88], [0.44, 1.05], [0.38, 1.05], [0.37, 0.96]], black, Vector3(s * 0.08, 0, 0), Vector3.ZERO, b)
+		lathe([[0.445, 0.9], [0.45, 0.96], [0.445, 1.02]], brass, Vector3(s * 0.08, 0, 0), Vector3.ZERO, b)
+		lathe([[0.38, 0.95], [0.3, 0.99], [0.18, 1.02], [0, 1.03]], glass(Color(0.42, 0.24, 0.08)), Vector3(s * 0.08, 0, 0), Vector3.ZERO, b)
+	rod(0.1, 1.0, brass, Vector3(0, 0.0, 0), Vector3.ZERO, g)
+	rod(0.17, 0.16, steel, Vector3(0, -0.45, 0), Vector3.ZERO, g)
+	for y: float in [-0.3, 0.3]:
+		box(Vector3(0.62, 0.1, 0.12), black, Vector3(0, y, 0), Vector3.ZERO, g)
+	hose([Vector3(-0.9, -0.3, 0), Vector3(-1.35, -0.7, 0.05), Vector3(-1.5, 0.1, 0.0), Vector3(-1.3, 0.75, -0.05), Vector3(-1.75, 1.0, -0.05)], 0.04, paint(Color(0.30, 0.15, 0.07), 0.7), g)
+	hose([Vector3(0.9, -0.3, 0), Vector3(1.35, -0.75, 0.05), Vector3(1.65, -0.2, 0.0), Vector3(1.4, 0.5, -0.05), Vector3(1.8, 0.85, -0.05)], 0.04, paint(Color(0.30, 0.15, 0.07), 0.7), g)
+
+func fuel_seal() -> void:
+	var g := group(Vector3.ZERO, Vector3(0, 28, 0))
+	# the layers show at the cut end: steel, soft rubber, cord, steel
+	for l: Array in [[0.62, 1.0, sand], [0.575, 1.14, rubber], [0.53, 1.28, paint(Color(0.62, 0.30, 0.10), 0.85)], [0.485, 1.42, steel]]:
+		var r: float = l[0]
+		lathe([[0, -1.45 + (0.62 - r)], [r - 0.12, -1.45 + (0.62 - r)], [r, -1.33 + (0.62 - r)], [r, l[1]], [r - 0.045, l[1]], [r - 0.045, l[1] - 0.3]], l[2], Vector3.ZERO, Vector3(0, 0, -90), g)
+	lathe([[0, 1.3], [0.45, 1.3]], paint(Color(0.45, 0.20, 0.03), 0.08), Vector3.ZERO, Vector3(0, 0, -90), g)
+	for x: float in [-0.95, 0.35]:
+		lathe([[0.625, -0.07], [0.66, -0.07], [0.66, 0.07], [0.625, 0.07]], dark, Vector3(x, 0, 0), Vector3(0, 0, -90), g)
+		box(Vector3(0.16, 0.16, 0.2), steel, Vector3(x, 0.45, 0.5), Vector3(45, 0, 0), g)
+	lathe([[0.2, 0], [0.2, 0.1], [0.26, 0.11], [0.26, 0.25], [0.2, 0.28], [0, 0.28]], red, Vector3(-0.3, 0.58, 0), Vector3.ZERO, g, 12)
+	for x: float in [-0.95, 0.35]:
+		box(Vector3(0.22, 0.25, 1.1), dark, Vector3(x, -0.62, 0), Vector3.ZERO, g)
+
+func first_aid() -> void:
+	var g := group(Vector3.ZERO, Vector3(0, 10, 0))
+	var case_ := paint(Color(0.05, 0.27, 0.11), 0.45)
+	var white := paint(Color(0.93, 0.93, 0.90), 0.6)
+	box(Vector3(1.9, 1.25, 0.62), case_, Vector3(-0.5, 0, 0), Vector3(-10, 0, 0), g, 0.09)
+	var f := group(Vector3(-0.5, 0, 0), Vector3(-10, 0, 0), g)
+	box(Vector3(0.24, 0.78, 0.03), white, Vector3(0, 0, 0.32), Vector3.ZERO, f, 0.008)
+	box(Vector3(0.78, 0.24, 0.032), white, Vector3(0, 0, 0.32), Vector3.ZERO, f, 0.008)
+	box(Vector3(1.92, 0.03, 0.64), dark, Vector3(0, 0.36, 0), Vector3.ZERO, f)
+	for x: float in [-0.6, 0.6]:
+		box(Vector3(0.16, 0.24, 0.06), steel, Vector3(x, 0.36, 0.33), Vector3.ZERO, f)
+	hose([Vector3(-0.35, 0.62, 0), Vector3(-0.32, 0.85, 0), Vector3(0.32, 0.85, 0), Vector3(0.35, 0.62, 0)], 0.045, dark, f)
+	for r: Array in [[Vector3(0.95, -0.42, 0.35), 0.27, 0.42], [Vector3(1.45, -0.46, 0.15), 0.22, 0.34]]:      # rolls of bandage
+		lathe([[0, -r[2] / 2], [0.07, -r[2] / 2], [r[1], -r[2] / 2], [r[1], r[2] / 2], [0.07, r[2] / 2], [0.07, 0], [0, 0]], white, r[0] + Vector3(0, r[1] * 0.5 - 0.1, 0), Vector3.ZERO, g)
+		for k in 4:
+			lathe([[r[1] * (0.35 + k * 0.18), 0], [r[1] * (0.35 + k * 0.18) + 0.012, 0.004]], paint(Color(0.6, 0.6, 0.56), 0.9), r[0] + Vector3(0, r[1] * 0.5 - 0.1 + r[2] / 2, 0), Vector3.ZERO, g)
+	lathe([[0, 0], [0.13, 0], [0.13, 0.4], [0.07, 0.47], [0.07, 0.52]], glass(Color(0.30, 0.12, 0.03)), Vector3(1.05, -0.62, -0.25), Vector3.ZERO, g)
+	rod(0.09, 0.12, black, Vector3(1.05, -0.06, -0.25), Vector3.ZERO, g)

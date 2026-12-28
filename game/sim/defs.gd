@@ -1,7 +1,7 @@
 class_name Defs
 ## Shared constants and tank data. The server and every client must agree on these.
 
-const PROTOCOL := 2
+const PROTOCOL := 3
 const PORT := 27500
 const LAN_PORT := 27499             # answers searches on the local network
 const LAN_ASK := "TANKS-WHO-IS-THERE"
@@ -40,6 +40,10 @@ const ZONE_R := 60.0                 # tanks stay this near their spawn in the b
 
 enum { WARMUP, BUY, ROUND, ROUND_END, MATCH_END }
 const TEAMS: Array[String] = ["Red", "Blue"]
+
+## Equipment that everyone can see on a tank (and binoculars, for teammates who watch), one bit each.
+const GEAR: Array[String] = ["side_skirts", "front_plates", "track_links", "sandbags", "camo", "flash_hider", "wide_tracks", "periscope", "binoculars"]
+const GEAR_SMOKE := 1 << 9
 
 static var sight_scale := 1.0        # server setting, sent to every client
 static var _items: Dictionary = {}

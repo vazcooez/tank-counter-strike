@@ -27,12 +27,12 @@ func _ready() -> void:
 	for i in Defs.TANK_IDS.size():
 		var d := Defs.tank(i)
 		var b := Style.button("", 100, func() -> void: client.ask("tank", {"kind": i}))
-		b.custom_minimum_size.y = 104
+		b.custom_minimum_size.y = 92
 		var r := HBoxContainer.new()
 		r.set_anchors_and_offsets_preset(PRESET_FULL_RECT, PRESET_MODE_MINSIZE, 6)
 		r.mouse_filter = MOUSE_FILTER_IGNORE
 		b.add_child(r)
-		r.add_child(_picture(Defs.TANK_IDS[i], Vector2(148, 88)))
+		r.add_child(_picture(Defs.TANK_IDS[i], Vector2(148, 78)))
 		var text := Style.label("%s\n%s" % [d.name, d.role], 15)
 		text.size_flags_vertical = SIZE_SHRINK_CENTER
 		r.add_child(text)
@@ -47,26 +47,35 @@ func _ready() -> void:
 		var d: Dictionary = Defs.items()[id]
 		if not by.has(d.group):
 			by[d.group] = VBoxContainer.new()
-			by[d.group].add_theme_constant_override("separation", 8)
-			by[d.group].custom_minimum_size.x = 224
+			by[d.group].add_theme_constant_override("separation", 6)
+			by[d.group].custom_minimum_size.x = 288
 			by[d.group].add_child(Style.label(d.group, 17, Color(Style.INK, 0.75)))
 			cols.add_child(by[d.group])
-		var b := Style.button("", 224, func() -> void: _click(id))
-		b.custom_minimum_size.y = 174
+		var b := Style.button("", 288, func() -> void: _click(id))
+		b.custom_minimum_size.y = 108
 		var c := VBoxContainer.new()
 		c.set_anchors_and_offsets_preset(PRESET_FULL_RECT, PRESET_MODE_MINSIZE, 7)
 		c.mouse_filter = MOUSE_FILTER_IGNORE
 		c.add_theme_constant_override("separation", 0)
 		b.add_child(c)
-		var pic := _picture(id, Vector2(206, 86))
-		c.add_child(pic)
-		c.add_child(Style.label(d.name, 14))
+		c.add_child(Style.label(d.name, 15))
+		var half := HBoxContainer.new()
+		half.mouse_filter = MOUSE_FILTER_IGNORE
+		half.add_theme_constant_override("separation", 8)
+		c.add_child(half)
+		var pic := _picture(id, Vector2(136, 70))
+		half.add_child(pic)
+		var side := VBoxContainer.new()
+		side.mouse_filter = MOUSE_FILTER_IGNORE
+		side.size_flags_horizontal = SIZE_EXPAND_FILL
+		side.add_theme_constant_override("separation", 0)
+		half.add_child(side)
 		var note := Style.label("", 14, Style.GOLD)
-		c.add_child(note)
+		side.add_child(note)
 		var about := Style.label(d.text, 12, Color(Style.INK, 0.68))
 		about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		about.add_theme_constant_override("line_spacing", -2)
-		c.add_child(about)
+		side.add_child(about)
 		cards[id] = [pic, note, c]
 		b.gui_input.connect(func(e: InputEvent) -> void:
 			if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_RIGHT:
@@ -106,9 +115,9 @@ func refresh() -> void:
 		var have: bool = own.items.has(id) or (id == "smoke" and own.smoke > 0) or (id == "extinguisher" and own.douse > 0)
 		var note := Style.money(d.price)
 		if have:
-			note = "Fitted" + (", click to return" if id in own.bought else "")
+			note = "Fitted, click to return" if id in own.bought else "Fitted"
 		elif d.has("shell"):
-			note += "   carrying %d" % client.me.shells[int(d.shell)]
+			note += "  have %d" % client.me.shells[int(d.shell)]
 		cards[id][1].text = note
 		cards[id][1].add_theme_color_override("font_color", Style.GOOD if have else Style.GOLD)
 		var full: bool = d.has("shell") and client.me.shells.size() == 3 and client.me.room_for_shells() < d.count

@@ -34,9 +34,8 @@ var shake := 0.0
 var bot: Bot
 var was_loaded := true
 var sighting := false
-var sight_yaw := 0.0
-var sight_pitch := 0.0
-var sight_zoom := 14.0
+var sight_dir := Vector3.FORWARD      # where the player wants the gun to point; the turret follows it
+var sight_basis := Basis.IDENTITY     # the view: always straight along the turret
 var tool_sound := 0.0
 var sides_for := -1                 # round whose camera direction has been set
 
@@ -284,18 +283,14 @@ func _input(e: InputEvent) -> void:
 	if not sighting or not watching():
 		return
 	if e is InputEventMouseMotion:
-		var k := 0.0022 * camera.fov / 45.0
-		sight_yaw -= e.relative.x * k
-		sight_pitch = clampf(sight_pitch - e.relative.y * k, -0.5, 0.6)
+		_steer_sight(-e.relative.x * 0.0020, -e.relative.y * 0.0020)
 
 func _unhandled_input(e: InputEvent) -> void:
 	if not watching():
 		return
 	if e is InputEventMouseButton and e.pressed:
 		var step := -1 if e.button_index == MOUSE_BUTTON_WHEEL_UP else (1 if e.button_index == MOUSE_BUTTON_WHEEL_DOWN else 0)
-		if sighting:
-			sight_zoom = clampf(sight_zoom * pow(1.2, step), 4.0, 32.0)
-		else:
+		if not sighting:
 			cam_goal = clampf(cam_goal * pow(1.15, step), 6.0 if client.living and not client.rig.inside else 14.0, 130.0)
 	if e is InputEventMouseMotion and Keys.down("turn"):
 		cam_yaw -= e.relative.x * 0.005
@@ -335,9 +330,24 @@ func _set_sighting(on: bool) -> void:
 		return
 	sighting = on
 	if on:
-		var d := (aim_point - client.me.eye()).normalized()
-		sight_yaw = atan2(-d.x, -d.z)
-		sight_pitch = asin(clampf(d.y, -0.5, 0.6))
+		sight_basis = _turret_basis()
+		sight_dir = -sight_basis.z
+
+func _turret_basis() -> Basis:
+	return client.me.basis * Basis(Vector3.UP, client.me.turret)
+
+## The eyes of the commander, who stands in the hatch on top of the turret.
+func _crew_eye() -> Vector3:
+	var me := client.me
+	var t: Array = me.spec.turret
+	return me.pos + me.basis * (me.turret_pivot() + Basis(Vector3.UP, me.turret) * Vector3(-t[0] * 0.18, t[1] * 0.5 + 1.45, t[2] * 0.12))
+
+## Move the aim mark. It cannot leave the view, so far turns wait for the turret.
+func _steer_sight(yaw: float, pitch: float) -> void:
+	var d := sight_basis.transposed() * sight_dir
+	yaw = clampf(atan2(-d.x, -d.z) + yaw, -0.5, 0.5)
+	pitch = clampf(asin(clampf(d.y, -1.0, 1.0)) + pitch, -0.36, 0.36)
+	sight_dir = sight_basis * (Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch) * Vector3.FORWARD)
 
 func _process(dt: float) -> void:
 	if not watching() or client.terrain == null:
@@ -349,7 +359,7 @@ func _process(dt: float) -> void:
 		cam_yaw = me.yaw
 		cam_focus = me.pos
 		stance = 0
-	if sighting and (not client.living or not rig.inside or hud.modal() or me.part(Defs.OPTICS) == Defs.BROKEN):
+	if sighting and (not client.living or not rig.inside or hud.modal()):
 		_set_sighting(false)
 	# between two simulation steps, slide along with the tank's speed
 	var part := Engine.get_physics_interpolation_fraction() * Defs.TICK
@@ -365,7 +375,9 @@ func _process(dt: float) -> void:
 		sight = rig.sight()
 	elif client.walkers.has(client.watch):
 		at = client.walkers[client.watch].man.pos
-		sight = Defs.FOOT_SIGHT
+		sight = Defs.FOOT_SIGHT * Defs.sight_scale
+		if client.remotes.has(client.watch) and client.remotes[client.watch].state.get("gear", 0) >> Defs.GEAR.find("binoculars") & 1:
+			sight *= 1.6
 	elif client.remotes.has(client.watch):
 		at = client.remotes[client.watch].sim.pos
 		sight = client.remotes[client.watch].sim.sight() if client.remotes[client.watch].sim.hp.size() else client.remotes[client.watch].sim.spec.sight_m
@@ -434,8 +446,7 @@ func _command() -> void:
 func _draw_tanks(dt: float, shown: Vector3) -> void:
 	var me := client.me
 	if client.living and me.present:
-		_show(me, {"gun_state": me.part(Defs.GUN), "track_l": me.part(Defs.TRACK_L), "track_r": me.part(Defs.TRACK_R), "engine": me.part(Defs.ENGINE), "burning": me.fire_time >= 0.0, "leak": me.part(Defs.FUEL) != Defs.OK, "manned": client.rig.inside, "mg": false}, dt, shown if client.rig.inside else Vector3.ZERO)
-		views[me.id].visible = not sighting
+		_show(me, {"gun_state": me.part(Defs.GUN), "track_l": me.part(Defs.TRACK_L), "track_r": me.part(Defs.TRACK_R), "engine": me.part(Defs.ENGINE), "burning": me.fire_time >= 0.0, "leak": me.part(Defs.FUEL) != Defs.OK, "manned": client.rig.inside, "mg": false, "gear": me.gear() | (Defs.GEAR_SMOKE if client.own.smoke > 0 else 0)}, dt, shown if client.rig.inside else Vector3.ZERO)
 	for r: GameClient.Remote in client.remotes.values():
 		if not r.state.is_empty() and not (client.living and r.id == client.my_id):
 			_show(r.sim, r.state, dt, Vector3.ZERO)
@@ -534,10 +545,10 @@ func _camera(dt: float, target: Vector3) -> void:
 	shake = move_toward(shake, 0.0, dt * 2.5)
 	var jolt := Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * shake * shake
 	if sighting:
-		var eye := client.me.eye() + client.error
-		camera.fov = lerpf(camera.fov, sight_zoom, minf(1, dt * 12))
-		var d := Basis(Vector3.UP, sight_yaw) * Basis(Vector3.RIGHT, sight_pitch) * Vector3.FORWARD
-		camera.look_at_from_position(eye + jolt * 0.1, eye + jolt * 0.1 + d)
+		sight_basis = sight_basis.slerp(_turret_basis(), 1.0 - exp(-dt * 18.0)).orthonormalized()
+		_steer_sight(0.0, 0.0)
+		camera.fov = 55
+		camera.global_transform = Transform3D(sight_basis, _crew_eye() + target - client.rig.at() + jolt * 0.12)
 		return
 	camera.fov = 45
 	cam_dist = lerpf(cam_dist, minf(cam_goal, 30.0) if client.living and not client.rig.inside else cam_goal, minf(1.0, dt * 6))
@@ -557,7 +568,7 @@ func _camera(dt: float, target: Vector3) -> void:
 
 ## Where the aim marker is on the screen.
 func aim_mark() -> Vector2:
-	return get_viewport().get_visible_rect().size * 0.5 if sighting else get_viewport().get_mouse_position()
+	return camera.unproject_position(camera.global_position + sight_dir * 1000.0) if sighting else get_viewport().get_mouse_position()
 
 func _aim() -> void:
 	var mark := aim_mark()
