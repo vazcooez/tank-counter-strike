@@ -1,10 +1,9 @@
 shader_type spatial;
+#include "res://shaders/sight.gdshaderinc"
 uniform sampler2DArray layers : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D ground_map : filter_nearest, repeat_disable;
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
 uniform float map_size = 1000.0;
-uniform vec3 viewer = vec3(0.0);
-uniform float sight = 0.0;
 varying vec3 world;
 
 // ground type -> texture layer and tint: road grass mud shallow deep sand snow ice rock
@@ -44,11 +43,8 @@ void fragment() {
 		vec2 r = vec2(texture(noise, p / 9.0 + TIME * 0.02).r, texture(noise, p / 7.0 - TIME * 0.025).r) - 0.5;
 		NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(r.x, 0.0, r.y, 0.0)).xyz * 0.25 * water);
 	}
-	if (sight > 0.0) {   // ground beyond sight is dimmed
-		float d = smoothstep(sight * 0.97, sight * 1.03, distance(p, viewer.xz));
-		col = mix(col, vec3(dot(col, vec3(0.3, 0.6, 0.1))) * 0.55, d * 0.6);
-	}
-	ALBEDO = col;
+	float seen = in_sight(p);
+	ALBEDO = darken(col, seen);
 	ROUGHNESS = rough;
-	SPECULAR = mix(0.2, 0.6, water);
+	SPECULAR = mix(0.2, 0.6, water) * mix(0.25, 1.0, seen);
 }

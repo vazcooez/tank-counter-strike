@@ -9,6 +9,7 @@ var holder: Node
 var world: Node3D
 var ground: TerrainView
 var fx: Effects
+var sight_map: SightMap
 var camera: Camera3D
 var views: Dictionary = {}          # tank id -> TankView
 var people: Dictionary = {}         # driver id -> DriverView
@@ -173,6 +174,9 @@ func _enter() -> void:
 	ground = TerrainView.new()
 	world.add_child(ground)
 	ground.build(client.terrain)
+	sight_map = SightMap.new()
+	sight_map.terrain = client.terrain
+	world.add_child(sight_map)
 	fx = Effects.new()
 	world.add_child(fx)
 	fx.make_sounds()
@@ -381,8 +385,7 @@ func _process(dt: float) -> void:
 		chosen_shell = me.shell_type
 	_draw_tanks(dt, shown)
 	_draw_people(dt, shown)
-	ground.material.set_shader_parameter("viewer", eyes)
-	ground.material.set_shader_parameter("sight", sight)
+	sight_map.follow(rig.eye() if client.living else eyes + Vector3.UP * 2.6, sight, dt)
 	fx.listener = camera.global_position if not sighting else eyes
 	fx.focus = rig.at() + Vector3.UP * 1.5 if client.living else Vector3.INF
 	var weather := world.get_node_or_null("Weather")

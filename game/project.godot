@@ -23,3 +23,26 @@ common/max_physics_steps_per_frame=8
 anti_aliasing/quality/msaa_3d=1
 textures/default_filters/anisotropic_filtering_level=3
 lights_and_shadows/directional_shadow/size=4096
+
+[shader_globals]
+
+sight_picture_now={
+"type": "sampler2D",
+"value": ""
+}
+sight_picture_before={
+"type": "sampler2D",
+"value": ""
+}
+sight_now={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 1)
+}
+sight_before={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 1)
+}
+sight_blend={
+"type": "float",
+"value": 1.0
+}

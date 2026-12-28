@@ -236,9 +236,8 @@ func _scenery() -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_blob(st, Vector3(0, 0.12, 0), Vector3(0.5, 0.3, 0.42), Color(0.42, 0.40, 0.36) if terrain.slug != "ruined_town" else Color(0.45, 0.33, 0.27), 3, 6)
-	var stone := StandardMaterial3D.new()
-	stone.vertex_color_use_as_albedo = true
-	stone.roughness = 0.95
+	var stone := ShaderMaterial.new()
+	stone.shader = load("res://shaders/scenery.gdshader")
 	st.set_material(stone)
 	_scatter(st.commit(), 9000 if rocky else 2200, func(g: int, x: float, z: float) -> bool: return g in [Defs.ROCK, Defs.SAND, Defs.ROAD, Defs.MUD] or (rocky and g == Defs.GRASS and rng.randf() < 0.3) or terrain.building_at(x + 4, z) >= 0, 0.35, 1.7, 260)
 	st = SurfaceTool.new()
@@ -251,11 +250,7 @@ func _scenery() -> void:
 			st.set_color(Color(0.30 * v[1], 0.33 * v[1], 0.14 * v[1]))
 			st.set_normal(Vector3.UP)
 			st.add_vertex(v[0])
-	var blade := StandardMaterial3D.new()
-	blade.vertex_color_use_as_albedo = true
-	blade.cull_mode = BaseMaterial3D.CULL_DISABLED
-	blade.roughness = 1.0
-	st.set_material(blade)
+	st.set_material(stone)
 	_scatter(st.commit(), 26000, func(g: int, _x: float, _z: float) -> bool: return g == Defs.GRASS, 0.7, 1.5, 130)
 
 func _scatter(mesh: Mesh, tries: int, fits: Callable, small: float, big: float, far: float) -> void:
