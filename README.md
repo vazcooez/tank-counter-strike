@@ -3,10 +3,10 @@
 A multiplayer tank battle for Windows: Red against Blue, up to 40 active players on one server.
 There is no health bar. Every hit breaks a part of the tank.
 
-**Status: phase 1, drive and shoot.** Four tanks, ten maps, part damage, sight range and servers work.
-Rounds, money and the shop, and the driver repairing on foot come in the next phases.
+Destroy the enemy team to win a round, earn money, and spend it on armor, power, shells and vision. A broken tank is repaired
+by its driver, on foot, under fire. Tanks only see what is really in sight. Friends are painted bright, enemies dark.
 
-- **Play:** download the Windows zip from Releases and read `HOW_TO_PLAY.txt`.
+- **Play:** download `TankCounterStrike-Setup.exe` from Releases and read `HOW_TO_PLAY.txt`.
 - **Releases:** every merge to `main` is tested, built and published automatically.
 
 ## Working on it
@@ -17,14 +17,16 @@ Needs Godot 4.8. Open the `game` folder, or run:
     godot --path game -- --host quarry                       # the game, hosting a map at once
     godot --headless --path game -- --server --map quarry    # a server
     godot --headless --path game -s tests/run_tests.gd       # rules tests
+    godot --headless --path game -s tests/round_tests.gd     # rounds, money, shop, repair and admin tests
     GODOT=godot game/tests/net_check.sh 40 farmland 50       # server with 40 test players
+    LAG="150 2" GODOT=godot game/tests/net_check.sh 10       # the same over a bad connection
     GODOT=godot ./build.sh                                   # packages in dist/
 
 | Folder | Contents |
 |---|---|
-| `game/data` | Tank numbers: speed, armor, gun, sight |
+| `game/data` | Tank and shop numbers: speed, armor, gun, sight, prices |
 | `game/sim` | Rules: driving, shells, armor, parts, terrain |
-| `game/net` | Server, client and test players |
+| `game/net` | Server, its settings, client and test players |
 | `game/view`, `game/ui`, `game/shaders` | What the player sees |
 | `maps` | Map generator and its output |
 

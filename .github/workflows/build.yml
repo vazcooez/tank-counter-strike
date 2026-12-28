@@ -27,7 +27,9 @@ jobs:
           echo "GODOT=/tmp/godot/Godot_v${GODOT_VERSION}_linux.x86_64" >> "$GITHUB_ENV"
       - run: $GODOT --headless --path game --import
       - run: $GODOT --headless --path game -s tests/run_tests.gd
+      - run: $GODOT --headless --path game -s tests/round_tests.gd
       - run: game/tests/net_check.sh 40 farmland 50
+      - run: LAG="150 2" game/tests/net_check.sh 10 ruined_town 40
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -46,11 +48,12 @@ jobs:
           mkdir -p "$D"
           unzip -qoj /tmp/t.tpz templates/version.txt 'templates/windows_release_x86_64*' templates/linux_release.x86_64 -d "$D"
           echo "GODOT=/tmp/godot/Godot_v${GODOT_VERSION}_linux.x86_64" >> "$GITHUB_ENV"
-      - run: ./build.sh
+      - run: sudo apt-get update -q && sudo apt-get install -yq nsis
+      - run: VERSION=0.2.${{ github.run_number }} ./build.sh
       - uses: actions/upload-artifact@v4
         with:
           name: packages
-          path: dist/*.zip
+          path: dist/*
           retention-days: 7
   windows:
     needs: build
@@ -63,16 +66,22 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: packages
-      - name: Run a server and eight test players from the Windows package
+      - name: Run a server and eight test players from the Windows installer
         run: |
-          7z x -ogame TankCounterStrike-Windows.zip > /dev/null
-          cd game
+          # install silently, as a player would, and check the uninstaller at the end
+          ./TankCounterStrike-Setup.exe //S
+          cd "$(cygpath "$LOCALAPPDATA")/Programs/Tank Counter-Strike"
           ./TankCounterStrike.console.exe --headless -- --server --map quarry --quit-after 40 > server.log 2>&1 &
           sleep 6
           ./TankCounterStrike.console.exe --headless -- --bots 8 --map quarry --connect 127.0.0.1 --quit-after 20 > bots.log 2>&1 || true
           cat server.log bots.log
           grep -q "joined=8/8" bots.log
           ! grep -E "SCRIPT ERROR|^ERROR" server.log bots.log
+          test -f server.cfg
+          sleep 20
+          ./Uninstall.exe //S
+          for i in $(seq 20); do [ -f TankCounterStrike.exe ] && sleep 1; done
+          ! test -f TankCounterStrike.exe
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [test, windows]
@@ -89,7 +98,7 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: v0.1.${{ github.run_number }}
+          TAG: v0.2.${{ github.run_number }}
         run: |
           gh release view "$TAG" >/dev/null 2>&1 && exit 0
-          gh release create "$TAG" dist/*.zip --target "$GITHUB_SHA" --title "Tank Counter-Strike $TAG" --notes-file HOW_TO_PLAY.txt --generate-notes
+          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "Tank Counter-Strike $TAG" --notes-file HOW_TO_PLAY.txt --generate-notes

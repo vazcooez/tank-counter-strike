@@ -33,6 +33,7 @@ var allowed: Array = []
 var player_name := "Player"
 var want_team := 0                  # 2 = watch only
 var want_kind := 1
+var practice := false             # a computer player that fills a hosted game
 var key := ""
 var password := ""
 var rig := Rig.new()
@@ -66,7 +67,7 @@ func start(n: Net, address: String, port: int) -> Error:
 		return err
 	var api := net.multiplayer
 	api.multiplayer_peer = peer
-	api.connected_to_server.connect(func() -> void: net.hello.rpc_id(1, Defs.PROTOCOL, {"name": player_name, "team": want_team, "kind": want_kind, "key": key, "password": password}))
+	api.connected_to_server.connect(func() -> void: net.hello.rpc_id(1, Defs.PROTOCOL, {"name": player_name, "team": want_team, "kind": want_kind, "key": key, "password": password, "practice": practice}))
 	api.connection_failed.connect(func() -> void: ended.emit("Could not reach the server."))
 	api.server_disconnected.connect(func() -> void: ended.emit("The connection to the server was lost."))
 	return OK

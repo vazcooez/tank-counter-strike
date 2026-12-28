@@ -95,7 +95,11 @@ func _add_bot(n: int) -> void:
 	bot.client = c
 	holder.add_child(bot)
 	_bots.append(bot)
-	c.ended.connect(func(why: String) -> void: print("%s: %s" % [c.player_name, why]))
+	c.practice = options.has("practice")
+	c.ended.connect(func(why: String) -> void:
+		print("%s: %s" % [c.player_name, why])
+		if c.practice:
+			get_tree().quit())       # the hosted game is over
 	var to := parse_address(options.get("connect", "127.0.0.1"))
 	c.start(make_net(holder), to[0], to[1])
 

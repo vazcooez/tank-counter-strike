@@ -21,6 +21,7 @@ class Player:
 	var next_team := 0
 	var key := ""
 	var active := false            # has one of the fighting places
+	var practice := false          # a computer player beside someone who hosts
 	var spectator := false         # chose to watch
 	var kind := 0                  # class for the next spawn
 	var queue: Array = []
@@ -167,6 +168,7 @@ func on_hello(id: int, protocol: int, info: Dictionary) -> void:
 			clean += c
 	p.name = clean.strip_edges() if clean.strip_edges() != "" else "Player %d" % p.id
 	p.key = str(info.get("key", "")).left(64)
+	p.practice = info.get("practice", false) == true
 	for q: Player in players.values():
 		if q.key == p.key:
 			p.key = ""                 # two copies of the game on one PC
@@ -700,7 +702,7 @@ func _physics_process(_dt: float) -> void:
 		_send_roster()
 	_answer_searches()
 	if hosted:
-		empty_for = 0.0 if players.size() > 0 else empty_for + Defs.TICK
+		empty_for = 0.0 if players.values().any(func(p: Player) -> bool: return not p.practice) else empty_for + Defs.TICK
 		if empty_for > 20.0:
 			print("Nobody is here, stopping.")
 			get_tree().quit()

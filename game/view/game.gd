@@ -102,7 +102,7 @@ func _host(map: String, fill: int) -> void:
 	var word: String = menu.host_settings().get("password", "")
 	var port: String = options.get("port", str(Defs.PORT))
 	if fill > 0:
-		bots_pid = _run(["--bots", str(fill), "--map", map, "--first", str(1 - choice_team()), "--connect", "127.0.0.1:" + port] + (["--password", word] if word else []))
+		bots_pid = _run(["--practice", "--bots", str(fill), "--map", map, "--first", str(1 - choice_team()), "--connect", "127.0.0.1:" + port] + (["--password", word] if word else []))
 	_join("127.0.0.1:" + port, word)
 	client.set_meta("login", secret)
 
