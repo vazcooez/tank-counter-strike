@@ -107,6 +107,9 @@ static func hit_tank(shell: Shell, step: Vector3, tank: TankSim, rng: RandomNumb
 		return {}
 	hits.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	var out := {"t": hits[0][0], "result": Defs.HIT_OUTSIDE, "pos": shell.pos + step / length * hits[0][0], "normal": tank.basis * hits[0][2], "parts": {}, "done": true}
+	if not tank.alive:                # a wreck only stops the shell
+		out.result = Defs.HIT_STOPPED
+		return out
 	var base: float = rng.randf_range(55.0, 85.0) * (0.7 if shell.type == Defs.TUNGSTEN else 1.0)
 	if shell.type == Defs.HE:
 		_blast(tank, o + d * hits[0][0], 1.9, out.parts, rng)
@@ -117,7 +120,7 @@ static func hit_tank(shell: Shell, step: Vector3, tank: TankSim, rng: RandomNumb
 			break                         # spent before it reaches the far side
 		if hit[1] >= 0:
 			if shell.type != Defs.HE:
-				out.parts[hit[1]] = base
+				out.parts[hit[1]] = base * soften(tank, hit[1])
 			shell.factor *= 0.8           # the part takes some energy, the shell carries on
 			continue
 		var t: float = hit[0]
@@ -154,7 +157,25 @@ static func _blast(tank: TankSim, at: Vector3, radius: float, parts: Dictionary,
 			p = Basis(Vector3.UP, tank.turret).transposed() * (at - tank.turret_pivot())
 		var gap := (p - p.clamp(box.c - box.h, box.c + box.h)).length()
 		if gap < radius:
-			parts[box.part] = rng.randf_range(45.0, 70.0) * (1.0 - 0.6 * gap / radius)
+			parts[box.part] = rng.randf_range(45.0, 70.0) * (1.0 - 0.6 * gap / radius) * soften(tank, box.part)
+
+## Reinforced tracks take 40% more punishment.
+static func soften(tank: TankSim, part: int) -> float:
+	return 1.0 / 1.4 if part <= Defs.TRACK_R and tank.items.has("strong_tracks") else 1.0
+
+## Distance along a ray to a tank's outside, or INF. Wrecks count.
+static func reach(tank: TankSim, from: Vector3, dir: Vector3, far: float) -> float:
+	var mid := tank.pos + Vector3.UP * 1.2 - from
+	var along := mid.dot(dir)
+	if along < -9.0 or along > far + 9.0 or (mid - dir * along).length_squared() > 81.0:
+		return INF
+	var inv := tank.basis.transposed()
+	var best := INF
+	for box in outer_boxes(tank.spec):
+		var q := _ray_tank(tank, box, inv * (from - tank.pos), inv * dir)
+		if not q.is_empty() and q[0] >= 0.0 and q[0] <= far:
+			best = minf(best, q[0])
+	return best
 
 static func blast_world(tank: TankSim, at: Vector3, rng: RandomNumberGenerator) -> Dictionary:
 	var parts := {}

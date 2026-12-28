@@ -2,14 +2,17 @@ class_name Net
 extends Node
 ## Every remote call between server and clients. The node must be called "Net" on both sides.
 ## `host` handles calls on the server, `guest` handles them on a client.
+## Keep this list of calls unchanged: an old game must still be able to say hello and be told to
+## update. New features travel through `request` and `event`.
 
 var host: Object
 var guest: Object
 
+## info: {name, team (0, 1 or 2 = spectator), kind, key (to rejoin), password}
 @rpc("any_peer", "call_remote", "reliable")
-func hello(protocol: int, player_name: String, team: int, kind: int) -> void:
+func hello(protocol: int, info: Dictionary) -> void:
 	if host:
-		host.on_hello(multiplayer.get_remote_sender_id(), protocol, player_name, team, kind)
+		host.on_hello(multiplayer.get_remote_sender_id(), protocol, info)
 
 @rpc("any_peer", "call_remote", "unreliable_ordered", 1)
 func input(data: PackedByteArray) -> void:
@@ -17,9 +20,9 @@ func input(data: PackedByteArray) -> void:
 		host.on_input(multiplayer.get_remote_sender_id(), data)
 
 @rpc("any_peer", "call_remote", "reliable")
-func respawn(kind: int) -> void:
+func request(kind: String, data: Dictionary) -> void:
 	if host:
-		host.on_respawn(multiplayer.get_remote_sender_id(), kind)
+		host.on_request(multiplayer.get_remote_sender_id(), kind, data)
 
 @rpc("authority", "call_remote", "reliable")
 func refused(reason: String) -> void:
@@ -27,14 +30,9 @@ func refused(reason: String) -> void:
 		guest.on_refused(reason)
 
 @rpc("authority", "call_remote", "reliable")
-func welcome(id: int, map_slug: String, server_name: String) -> void:
+func welcome(info: Dictionary) -> void:
 	if guest:
-		guest.on_welcome(id, map_slug, server_name)
-
-@rpc("authority", "call_remote", "reliable")
-func roster(list: Array) -> void:
-	if guest:
-		guest.on_roster(list)
+		guest.on_welcome(info)
 
 @rpc("authority", "call_remote", "unreliable_ordered", 1)
 func snapshot(data: PackedByteArray) -> void:

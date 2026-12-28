@@ -3,7 +3,7 @@ extends Node3D
 ## Draws one tank. The shape is built from the tank's data, so what you see matches what shells hit.
 
 var kind := -1
-var team := 0
+var friend := true
 var spec: Dictionary
 var turret_node: Node3D
 var gun_node: Node3D
@@ -23,15 +23,16 @@ var fire: CPUParticles3D
 var dust: CPUParticles3D
 var wrecked := false
 
-const PAINT := [[Color(0.34, 0.35, 0.20), Color(0.22, 0.24, 0.13)], [Color(0.33, 0.34, 0.22), Color(0.24, 0.18, 0.11)], [Color(0.40, 0.37, 0.27), Color(0.25, 0.27, 0.17)], [Color(0.42, 0.37, 0.24), Color(0.29, 0.21, 0.12)]]
-const TEAM := [Color(0.82, 0.13, 0.10), Color(0.12, 0.34, 0.85)]
+## Friends are painted bright and enemies dark, on every player's own screen.
+const BRIGHT := [[Color(0.80, 0.73, 0.52), Color(0.60, 0.58, 0.38)], [Color(0.78, 0.72, 0.54), Color(0.62, 0.50, 0.33)], [Color(0.80, 0.76, 0.62), Color(0.58, 0.58, 0.44)], [Color(0.82, 0.72, 0.48), Color(0.62, 0.48, 0.30)]]
+const DARK := [[Color(0.085, 0.095, 0.085), Color(0.045, 0.05, 0.05)], [Color(0.085, 0.085, 0.09), Color(0.05, 0.045, 0.045)], [Color(0.075, 0.085, 0.095), Color(0.045, 0.045, 0.05)], [Color(0.095, 0.085, 0.075), Color(0.05, 0.05, 0.045)]]
 
-func build(tank_kind: int, tank_team: int) -> void:
+func build(tank_kind: int, is_friend: bool) -> void:
 	for c in get_children():
 		remove_child(c)
 		c.queue_free()
 	kind = tank_kind
-	team = tank_team
+	friend = is_friend
 	spec = Defs.tank(kind)
 	bands.clear()
 	loose.clear()
@@ -39,8 +40,9 @@ func build(tank_kind: int, tank_team: int) -> void:
 	wrecked = false
 	paint = ShaderMaterial.new()
 	paint.shader = load("res://shaders/tank.gdshader")
-	paint.set_shader_parameter("paint", PAINT[kind][0])
-	paint.set_shader_parameter("camo", PAINT[kind][1])
+	var tones: Array = (BRIGHT if friend else DARK)[kind]
+	paint.set_shader_parameter("paint", tones[0])
+	paint.set_shader_parameter("camo", tones[1])
 	var w: float = spec.hull[0]
 	var h: float = spec.hull[1]
 	var l: float = spec.hull[2]
@@ -102,9 +104,6 @@ func _turret() -> void:
 	_box(shell_parent, off + Vector3(tw * 0.2, th * 0.5 + 0.13, -tl * 0.1), Vector3(0.3, 0.24, 0.26), paint)   # optics
 	_box(shell_parent, off + Vector3(tw * 0.2, th * 0.5 + 0.15, -tl * 0.1 - 0.13), Vector3(0.2, 0.1, 0.02), _plain(Color(0.1, 0.2, 0.25), 0.05))
 	_cylinder(shell_parent, off + Vector3(tw * 0.3, th * 0.5 + 0.9, tl * 0.32), 0.012, 1.8, _plain(Color(0.05, 0.05, 0.05), 0.6))      # antenna
-	for s: float in [-1.0, 1.0]:       # team markings
-		_box(shell_parent, off + Vector3(s * tw * 0.455, 0, tl * 0.04), Vector3(0.05, th * 0.42, 0.42 if team == 0 else 0.3), _plain(TEAM[team], 0.7), Vector3(0, 0, s * 0.1))
-	_box(shell_parent, off + Vector3(0, th * 0.5 + 0.012, tl * 0.33), Vector3(tw * 0.42, 0.02, 0.22), _plain(TEAM[team], 0.7))
 	gun_node = Node3D.new()
 	turret_node.add_child(gun_node)
 	var r: float = spec.barrel[1]
@@ -171,7 +170,7 @@ func follow(s: TankSim, state: Dictionary, dt: float, offset := Vector3.ZERO) ->
 			_wreck()
 		return
 	if wrecked:
-		build(kind, team)
+		build(kind, friend)
 	turret_node.rotation.y = s.turret
 	gun_node.rotation.x = s.gun if state.gun_state != Defs.BROKEN else -0.16
 	recoil = move_toward(recoil, 0.0, dt * 0.9)
@@ -197,7 +196,7 @@ func follow(s: TankSim, state: Dictionary, dt: float, offset := Vector3.ZERO) ->
 		loose[side].visible = gone
 		for wheel: Array in wheels[side]:
 			wheel[0].rotate_x(-tv * dt / wheel[1])
-	smoke.emitting = state.engine != Defs.OK or state.burning
+	smoke.emitting = state.engine != Defs.OK or state.burning or state.get("leak", false)
 	fire.emitting = state.burning
 	dust.emitting = absf(v) > 2.0
 

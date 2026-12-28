@@ -1,25 +1,42 @@
-TANK COUNTER-STRIKE - phase 1 (drive and shoot)
+TANK COUNTER-STRIKE
 
-Unzip everything, then start TankCounterStrike.exe.
+Run TankCounterStrike-Setup.exe, or unzip TankCounterStrike-Windows.zip and start TankCounterStrike.exe.
 Windows may warn about an unknown publisher, because the game is not signed.
 Choose "More info", then "Run anyway".
 
 PLAY WITH FRIENDS
-1. One person chooses a map and clicks "Host on this PC", or runs "Start server.bat".
-2. Everyone else types that PC's address and clicks "Join server".
-   Same network: the local address, such as 192.168.1.20 (run "ipconfig" to see it).
+1. One person clicks "Host", or runs "Start server.bat".
+2. Everyone else picks that server from the list, or types the host's address and clicks "Join".
+   Same network: the server shows up in the list by itself.
    Over the internet: forward UDP port 27500 on the host's router, then use its public address.
    Allow the game through Windows Firewall when asked.
+Playing alone? Choose some practice players before you host.
 
-CONTROLS
-W A S D       drive               1 2 3        shell type
-Mouse         aim                 Wheel        zoom
-Left click    fire                Right drag   turn the camera
-Tab           scores              Backspace    give up the tank, get a new one
-Esc           menu
+A MATCH
+- Destroy or knock out the whole enemy team to win the round. If you are out, you wait for the next one.
+- Before each round you can spend money on armor, power, shells, vision and field items.
+- You start with a few armor-piercing shells. More shells must be bought. Fuel never runs out.
+- There is no health bar: each hit breaks a part. Shoot tracks to stop a tank, the gun to silence it,
+  the engine to pin it, and the ammunition to destroy it.
+- To repair, stop, climb out, and hold the repair key beside the broken part.
+  On foot you can be killed by shells, machine guns and tanks that drive over you.
+- Your team's tanks are painted bright and the enemy's dark. Every tank shows its player's name.
+- You only see enemies that you can really see. Teammates' sightings show on the map.
 
-There is no health bar: each hit breaks a part. Shoot tracks to stop a tank, the
-gun to silence it, the engine to pin it, and the ammunition to destroy it.
+CONTROLS (change them under Settings)
+W A S D       drive or walk          E (hold)     leave or enter the tank
+Mouse         aim                    R (hold)     repair, on foot
+Left click    main gun               Shift        sprint, on foot
+Space         machine gun            C / Z        crouch / lie down, on foot
+Right click   gun sight              F / G        fire extinguisher / smoke
+1 2 3         shell type             B            shop
+Wheel         zoom                   Tab          scoreboard
+Arrow keys or middle drag: turn the camera
+Y / U         chat to all / to team  Esc          menu: tank, team, settings, leave
 
-LINUX SERVER
-./tank-server.x86_64 --headless -- --map quarry --port 27500 --name "My server"
+YOUR OWN SERVER
+A server started with "Start server.bat" or on Linux writes server.cfg beside the program: name, password,
+starting money, round length, maps, and more. Change it with any text editor; it is read again between matches.
+Set admin_password there, then type "/login password" in the chat for these commands:
+/status  /kick name  /ban name  /map name  /restart  /set setting value  /say text
+Linux:   ./tank-server.x86_64 --headless -- --server

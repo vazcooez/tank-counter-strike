@@ -24,11 +24,38 @@ var fired_type := Defs.AP      # type of the shell that just left the gun
 var alive := false
 var fire_time := -1.0          # seconds left of a fire; -1 = not burning
 var basis := Basis.IDENTITY
+var present := false           # on the map, whole or as a wreck
+var items: Dictionary = {}     # upgrades fitted
+var still := 0.0               # seconds since the tank last moved
+var mg_wait := 0
+var fix := PackedFloat32Array()  # repair progress per part, 0..1
+var hold := Vector3.ZERO       # x, z, radius: the spawn zone in the buy phase; radius 0 = free
 
 func setup(tank_kind: int) -> void:
 	kind = clampi(tank_kind, 0, Defs.TANK_IDS.size() - 1)
-	spec = Defs.tank(kind)
+	fit()
 
+## Work out the tank's numbers from its class and the upgrades bought.
+func fit() -> void:
+	spec = Defs.tank(kind).duplicate(true)
+	if items.has("front_plates"):
+		spec.armor.front += 25
+		spec.speed_kmh = [spec.speed_kmh[0] * 0.95, spec.speed_kmh[1] * 0.95]
+	if items.has("side_skirts"):
+		spec.armor.side += 15
+	if items.has("long_gun"):
+		spec.pen = [spec.pen[0] * 1.1, spec.pen[1] * 1.1]
+	if items.has("loader"):
+		spec.reload_s *= 0.85
+	if items.has("tuning"):
+		spec.power_kw *= 1.15
+	if items.has("optics"):
+		spec.sight_m *= 1.15
+
+func room_for_shells() -> int:
+	return int(spec.max_shells) - shells[0] - shells[1] - shells[2]
+
+## Place a fully repaired tank. Shells are kept, and armor-piercing is topped up to the free amount.
 func spawn_at(t: Transform3D, terrain: Terrain) -> void:
 	pos = t.origin
 	yaw = t.basis.get_euler().y
@@ -38,12 +65,16 @@ func spawn_at(t: Transform3D, terrain: Terrain) -> void:
 	gun = 0.0
 	hp.resize(Defs.PARTS)
 	hp.fill(100.0)
+	fix.resize(Defs.PARTS)
+	fix.fill(0.0)
+	still = 0.0
+	mg_wait = 0
 	reload = 0.0
 	shell_type = Defs.AP
 	fire_time = -1.0
-	for i in 3:
-		shells[i] = int(spec.shells[i])
+	shells[Defs.AP] = maxi(shells[Defs.AP], int(spec.shells[0]))
 	alive = true
+	present = true
 	settle(terrain)
 
 func part(i: int) -> int:
@@ -62,11 +93,30 @@ func settle(terrain: Terrain) -> void:
 func half() -> Vector2:
 	return Vector2(spec.hull[0], spec.hull[2]) * 0.5
 
+## An empty tank: it rolls to a stop and holds its turret.
+func idle(dt: float, terrain: Terrain, others: Array) -> void:
+	if alive:
+		_drive(0.0, 0.0, dt, terrain, others)
+		_rest(dt)
+		reload = maxf(0.0, reload - dt)
+
+func _rest(dt: float) -> void:
+	still = 0.0 if absf(vl) > 0.05 or absf(vr) > 0.05 else minf(still + dt, 60.0)
+
+## True when a machine-gun round leaves on this step.
+func step_mg(trigger: bool) -> bool:
+	mg_wait = maxi(0, mg_wait - 1)
+	if not trigger or mg_wait > 0 or not alive or part(Defs.MG) == Defs.BROKEN:
+		return false
+	mg_wait = Defs.MG_TICKS * (2 if part(Defs.MG) == Defs.DAMAGED else 1)
+	return true
+
 ## input: {throttle, steer: -1..1, aim: Vector3 world point, fire: bool, shell: int}
 ## Returns true if the gun fires on this step.
 func step(input: Dictionary, dt: float, terrain: Terrain, others: Array) -> bool:
 	if not alive:
 		return false
+	_rest(dt)
 	_drive(input.throttle, input.steer, dt, terrain, others)
 	_aim(input.aim, dt)
 	if input.shell != shell_type and shells[input.shell] > 0:
@@ -174,12 +224,16 @@ func _blocked_points(p: Vector3, a: float, terrain: Terrain) -> int:
 	return n
 
 func _free(p: Vector3, a: float, terrain: Terrain, others: Array) -> bool:
+	if hold.z > 0.0:
+		var there := Vector2(p.x - hold.x, p.z - hold.y).length()
+		if there > hold.z and there > Vector2(pos.x - hold.x, pos.z - hold.y).length():
+			return false
 	var n := _blocked_points(p, a, terrain)
 	# never get wedged: a pose that is no worse than the current one is allowed
 	if n > 0 and n >= _blocked_points(pos, yaw, terrain):
 		return false
 	for o: TankSim in others:
-		if o == self or not o.alive or o.pos.distance_squared_to(p) > 100.0:
+		if o == self or not o.present or o.pos.distance_squared_to(p) > 100.0:
 			continue
 		if rects_touch(corners(p, a), o.corners(o.pos, o.yaw)) and p.distance_squared_to(o.pos) <= pos.distance_squared_to(o.pos) + 0.00001:
 			return false
@@ -238,11 +292,26 @@ func _aim(point: Vector3, dt: float) -> void:
 	gun = move_toward(gun, clampf(want_pitch, deg_to_rad(spec.elevation_deg[0]), deg_to_rad(spec.elevation_deg[1])), deg_to_rad(18.0) * dt)
 
 func sight() -> float:
-	return spec.sight_m * [1.0, 0.7, 0.4][part(Defs.OPTICS)]
+	return spec.sight_m * Defs.sight_scale * [1.0, 0.7, 0.4][part(Defs.OPTICS)] * (1.25 if still >= 3.0 and items.has("periscope") else 1.0)
+
+## Where a part is, seen from above. Turret parts are worked on beside the turret.
+func part_place(i: int) -> Vector3:
+	var c := Vector3(0, 0, spec.turret_z)
+	for box in Ballistics.outer_boxes(spec) + Ballistics.inner_boxes(spec):
+		if box.part == i and not box.turret:
+			c = box.c
+			break
+	return pos + basis * Vector3(c.x, 0, c.z)
+
+## Is this point (from above) inside the hull, grown by a margin?
+func covers(p: Vector3, margin := 0.0) -> bool:
+	var q := basis.transposed() * (p - pos)
+	var h := half()
+	return absf(q.x) < h.x + margin and absf(q.z) < h.y + margin
 
 ## Full state, used for the owner's correction and for replaying predicted input.
 func save() -> Array:
-	return [pos, yaw, vl, vr, turret, gun, reload, shells.duplicate(), shell_type, hp.duplicate(), alive, fire_time]
+	return [pos, yaw, vl, vr, turret, gun, reload, shells.duplicate(), shell_type, hp.duplicate(), alive, fire_time, still, mg_wait]
 
 func restore(s: Array, terrain: Terrain) -> void:
 	pos = s[0]
@@ -257,4 +326,7 @@ func restore(s: Array, terrain: Terrain) -> void:
 	hp = s[9].duplicate()
 	alive = s[10]
 	fire_time = s[11]
+	still = s[12]
+	mg_wait = s[13]
+	present = true
 	settle(terrain)

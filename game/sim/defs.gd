@@ -1,8 +1,10 @@
 class_name Defs
 ## Shared constants and tank data. The server and every client must agree on these.
 
-const PROTOCOL := 1
+const PROTOCOL := 2
 const PORT := 27500
+const LAN_PORT := 27499             # answers searches on the local network
+const LAN_ASK := "TANKS-WHO-IS-THERE"
 const TICK := 1.0 / 30.0
 const GRAVITY := 9.81
 const MAX_ACTIVE := 40
@@ -25,7 +27,28 @@ enum { HIT_GROUND, HIT_STOPPED, HIT_RICOCHET, HIT_PIERCED, HIT_OUTSIDE }
 const MAPS: Array[String] = ["farmland", "ruined_town", "desert_dunes", "frozen_lake", "mountain_pass", "river_crossing", "deep_forest", "coastal_bluffs", "marshland", "quarry"]
 const TANK_IDS: Array[String] = ["kestrel", "drover", "bulwark", "thornback"]
 
+## Seconds of work beside the tank for each part, from broken or damaged to working.
+const REPAIR_S: Array[float] = [15.0, 15.0, 25.0, 20.0, 20.0, 10.0, 10.0, 15.0, 25.0]
+const FIRE_S := 15.0
+const SWITCH_S := 2.0                # climbing in or out
+const MG_TICKS := 3                  # one round every 3 steps, 600 a minute
+const MG_RANGE := 450.0
+const FOOT_SIGHT := 150.0
+const SMOKE_S := 15.0
+const SMOKE_R := 8.0
+const ZONE_R := 60.0                 # tanks stay this near their spawn in the buy phase
+
+enum { WARMUP, BUY, ROUND, ROUND_END, MATCH_END }
+const TEAMS: Array[String] = ["Red", "Blue"]
+
+static var sight_scale := 1.0        # server setting, sent to every client
+static var _items: Dictionary = {}
 static var _tanks: Dictionary = {}
+
+static func items() -> Dictionary:
+	if _items.is_empty():
+		_items = JSON.parse_string(FileAccess.get_file_as_string("res://data/items.json"))
+	return _items
 
 static func tank(index: int) -> Dictionary:
 	if _tanks.is_empty():

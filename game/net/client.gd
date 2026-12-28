@@ -1,7 +1,7 @@
 class_name GameClient
 extends Node
-## Connects to a server, predicts the player's own tank and smooths everyone else.
-## Holds no graphics, so the same code drives bots.
+## Connects to a server, predicts the player's own tank and driver, and smooths everyone else.
+## Holds no graphics, so the same code drives test players.
 
 signal joined
 signal ended(reason: String)
@@ -17,22 +17,42 @@ class Remote:
 	var seen_tick := 0
 	var state := {}
 
+class Walker:
+	var id: int
+	var man := DriverSim.new()
+	var frames: Array = []
+	var seen_tick := 0
+	var working := false
+
 var net: Net
 var terrain: Terrain
 var peer: ENetMultiplayerPeer
 var my_id := 0
 var server_name := ""
+var allowed: Array = []
 var player_name := "Player"
-var want_team := 0
+var want_team := 0                  # 2 = watch only
 var want_kind := 1
-var me := TankSim.new()
-var active := false
+var practice := false             # a computer player that fills a hosted game
+var key := ""
+var password := ""
+var rig := Rig.new()
+var me: TankSim = rig.tank
+var living := false
+var active := false                 # has a fighting place
+var ready_to_show := false          # at least one snapshot has arrived
+var watch := 0                      # whose eyes a dead player looks through
+var work: Array = []                # repair under way: [tank id, part, progress]
 var remotes: Dictionary = {}
-var roster: Dictionary = {}         # id -> {name, team, kind, active, kills, losses}
+var walkers: Dictionary = {}
+var roster: Dictionary = {}         # id -> {name, team, kind, ...}
+var own := {"money": 0, "items": [], "bought": [], "smoke": 0, "douse": 0, "kind": 1, "active": false}
+var round_info := {"phase": 0, "left": 0.0, "number": 0, "wins": [0, 0], "results": [], "swapped": false, "max": 13, "need": 7, "why": "", "winner": -1}
+var buy_time := 30.0
 var seq := 0
 var pending: Array = []
 var error := Vector3.ZERO           # gap between shown and true position, faded out
-var command := {"throttle": 0.0, "steer": 0.0, "aim": Vector3(500, 0, 500), "fire": false, "shell": 0}
+var command := Wire.blank_input()
 var server_tick := 0
 var view_tick := 0.0
 var corrections := 0.0              # largest recent correction, for the network test
@@ -47,7 +67,7 @@ func start(n: Net, address: String, port: int) -> Error:
 		return err
 	var api := net.multiplayer
 	api.multiplayer_peer = peer
-	api.connected_to_server.connect(func() -> void: net.hello.rpc_id(1, Defs.PROTOCOL, player_name, want_team, want_kind))
+	api.connected_to_server.connect(func() -> void: net.hello.rpc_id(1, Defs.PROTOCOL, {"name": player_name, "team": want_team, "kind": want_kind, "key": key, "password": password, "practice": practice}))
 	api.connection_failed.connect(func() -> void: ended.emit("Could not reach the server."))
 	api.server_disconnected.connect(func() -> void: ended.emit("The connection to the server was lost."))
 	return OK
@@ -56,47 +76,108 @@ func stop() -> void:
 	if peer:
 		peer.close()
 
+func ask(kind: String, data := {}) -> void:
+	if peer and peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		net.request.rpc_id(1, kind, data)
+
 func on_refused(reason: String) -> void:
 	ended.emit(reason)
 
-func on_welcome(id: int, map_slug: String, title: String) -> void:
-	if not map_slug in Defs.MAPS:
+func on_welcome(info: Dictionary) -> void:
+	if not info.map in Defs.MAPS:
 		ended.emit("This server uses a map you do not have.")
 		return
-	my_id = id
-	server_name = title
-	if terrain == null:
-		terrain = Terrain.load_map(map_slug)
+	my_id = info.id
+	me.id = my_id
+	server_name = info.server
+	allowed = info.tanks
+	buy_time = info.buy
+	Defs.sight_scale = info.sight
+	if terrain == null or terrain.slug != info.map:
+		terrain = Terrain.load_map(info.map)
+	remotes.clear()
+	walkers.clear()
+	pending.clear()
+	ready_to_show = false
+	if me.spec.is_empty():
+		me.setup(want_kind)
 	joined.emit()
 
-func on_roster(list: Array) -> void:
-	roster.clear()
-	for r: Array in list:
-		roster[r[0]] = {"name": r[1], "team": r[2], "kind": r[3], "active": r[4], "kills": r[5], "losses": r[6]}
-	var mine: Dictionary = roster.get(my_id, {})
-	if not mine.is_empty():
-		me.id = my_id
-		me.team = mine.team
-		me.name = mine.name
-		if me.spec.is_empty() or me.kind != mine.kind:
-			me.setup(mine.kind)
-	roster_changed.emit()
-
 func on_event(kind: String, data: Dictionary) -> void:
+	match kind:
+		"roster":
+			roster.clear()
+			for r: Array in data.list:
+				roster[r[0]] = {"id": r[0], "name": r[1], "team": r[2], "kind": r[3], "active": r[4], "living": r[5], "kills": r[6], "drivers": r[7], "parts": r[8], "repairs": r[9], "losses": r[10], "ping": r[11], "line": r[12], "money": r[13]}
+			var mine: Dictionary = roster.get(my_id, {})
+			if not mine.is_empty():
+				me.team = mini(mine.team, 1)
+				me.name = mine.name
+			roster_changed.emit()
+		"own":
+			own = data
+			_refit()
+		"round":
+			round_info = data
+			_zone()
 	happened.emit(kind, data)
 
+## Our own tank must have exactly the numbers the server uses, or prediction drifts.
+func _refit() -> void:
+	me.items.clear()
+	for i: String in own.items:
+		me.items[i] = true
+	me.setup(own.kind if living == false or round_info.phase <= Defs.BUY else me.kind)
+
+func _zone() -> void:
+	rig.safe = round_info.phase == Defs.BUY
+	if terrain and rig.safe:
+		var side: int = 1 - my_team() if round_info.swapped else my_team()
+		var c: Array = terrain.info.spawns["red" if side == 0 else "blue"]
+		me.hold = Vector3(c[0], c[1], Defs.ZONE_R)
+	else:
+		me.hold = Vector3.ZERO
+
+func my_team() -> int:
+	return mini(roster.get(my_id, {}).get("team", want_team), 1)
+
+func spectator() -> bool:
+	return roster.get(my_id, {}).get("team", want_team) == 2
+
+## The team whose view this is; others are enemies.
+func view_team() -> int:
+	if not living and roster.has(watch):
+		return roster[watch].team
+	return my_team()
+
 func on_snapshot(b: PackedByteArray) -> void:
-	if terrain == null or b.size() < 9 or me.spec.is_empty():
+	if terrain == null or b.size() < 12:
 		return
 	got_bytes += b.size()
 	server_tick = b.decode_u32(0)
 	var acked := b.decode_u32(4)
-	active = b.decode_u8(8) == 1
-	var o := 9
-	if active:
-		_correct(acked, Wire.unpack_self(b.slice(9, 9 + Wire.SELF_SIZE)))
+	active = b.decode_u8(8) & 2 != 0
+	watch = b.decode_u16(9)
+	var many := b.decode_u8(11)
+	var o := 12
+	var was := living
+	living = b.decode_u8(8) & 1 != 0
+	if living:
+		if not was:
+			pending.clear()
+			_refit()
+			_zone()
+		var got := Wire.unpack_self(b.slice(o, o + Wire.SELF_SIZE))
+		work = got[1]
+		_correct(acked, got[0], was)
 		o += Wire.SELF_SIZE
-	while o + Wire.OTHER_SIZE <= b.size():
+	else:
+		work = []
+		rig.driver.alive = false
+	ready_to_show = true
+	for _k in many:
+		if o + Wire.OTHER_SIZE > b.size():
+			return
 		var s := Wire.unpack_other(b, o, terrain.size)
 		o += Wire.OTHER_SIZE
 		if not roster.has(s.id):
@@ -108,41 +189,60 @@ func on_snapshot(b: PackedByteArray) -> void:
 			r.sim.id = s.id
 			remotes[s.id] = r
 		var info: Dictionary = roster[s.id]
-		r.sim.team = info.team
+		r.sim.team = mini(info.team, 1)
 		r.sim.name = info.name
+		r.sim.present = true
 		if r.sim.spec.is_empty() or r.sim.kind != info.kind:
 			r.sim.setup(info.kind)
-		if server_tick - r.seen_tick > 15:
-			r.frames.clear()
-		r.seen_tick = server_tick
-		r.frames.append([server_tick, s])
-		if r.frames.size() > 12:
-			r.frames.pop_front()
+		_frame(r, s)
+	while o + Wire.MAN_SIZE <= b.size():
+		var s := Wire.unpack_man(b, o, terrain.size)
+		o += Wire.MAN_SIZE
+		var w: Walker = walkers.get(s.id)
+		if w == null:
+			w = Walker.new()
+			w.id = s.id
+			w.man.alive = true
+			walkers[s.id] = w
+		_frame(w, s)
 	for id: int in remotes.keys():
 		if server_tick - remotes[id].seen_tick > 6 or not roster.has(id):
 			remotes.erase(id)
+	for id: int in walkers.keys():
+		if server_tick - walkers[id].seen_tick > 6:
+			walkers.erase(id)
 
-func _correct(acked: int, state: Array) -> void:
-	var before := me.pos
-	var was_alive := me.alive
+func _frame(r: Variant, s: Dictionary) -> void:
+	var jump: bool = not r.frames.is_empty() and Vector2(r.frames[-1][1].x - s.x, r.frames[-1][1].z - s.z).length() > 15.0
+	if server_tick - r.seen_tick > 15 or jump:
+		r.frames.clear()
+	r.seen_tick = server_tick
+	r.frames.append([server_tick, s])
+	if r.frames.size() > 12:
+		r.frames.pop_front()
+
+func _correct(acked: int, state: Array, was: bool) -> void:
+	var before := rig.at()
+	var before_inside := rig.inside
 	while not pending.is_empty() and pending[0].seq <= acked:
 		pending.pop_front()
-	me.restore(state, terrain)
+	rig.restore(state, terrain)
 	var others := _others()
 	for i: Dictionary in pending:
-		me.step(i, Defs.TICK, terrain, others)
-	var gap := before - me.pos
-	if not was_alive or gap.length() > 8.0:
+		rig.step(i, Defs.TICK, terrain, others)
+	var gap := before - rig.at()
+	if not was or gap.length() > 8.0 or before_inside != rig.inside:
 		error = Vector3.ZERO
 	else:
 		error += gap
 		corrections = maxf(corrections, gap.length())
 
 func _others() -> Array:
-	return remotes.values().map(func(r: Remote) -> TankSim: return r.sim)
+	return remotes.values().map(func(r: Remote) -> TankSim: return r.sim) + [me]
 
 func _physics_process(_dt: float) -> void:
-	if terrain == null or not active:
+	round_info.left = maxf(0.0, round_info.left - Defs.TICK)
+	if terrain == null or not living:
 		return
 	seq += 1
 	var i := command.duplicate()
@@ -151,8 +251,11 @@ func _physics_process(_dt: float) -> void:
 	pending.append(i)
 	if pending.size() > 60:
 		pending.pop_front()
-	if me.alive and me.step(i, Defs.TICK, terrain, _others()):
+	var did := rig.step(i, Defs.TICK, terrain, _others())
+	if did & Rig.FIRED:
 		happened.emit("my_shot", {})
+	if did & Rig.MG:
+		happened.emit("my_mg", {})
 	net.input.rpc_id(1, Wire.pack_inputs(pending.slice(-3)))
 	error *= 0.8
 
@@ -167,25 +270,38 @@ func _process(dt: float) -> void:
 		view_tick = lerpf(view_tick, goal, minf(1.0, dt * 2.0))
 	for r: Remote in remotes.values():
 		_blend(r)
+	for w: Walker in walkers.values():
+		var f := _around(w.frames)
+		w.man.pos.x = lerpf(f[0].x, f[1].x, f[2])
+		w.man.pos.z = lerpf(f[0].z, f[1].z, f[2])
+		w.man.pos.y = terrain.height(w.man.pos.x, w.man.pos.z)
+		w.man.yaw = lerp_angle(f[0].yaw, f[1].yaw, f[2])
+		w.man.stance = f[1].stance
+		w.man.moving = f[1].moving
+		w.working = f[1].working
 
-func _blend(r: Remote) -> void:
-	var a: Array = r.frames[0]
-	var b: Array = r.frames[-1]
-	for f: Array in r.frames:
+## The two states around the shown moment, and how far between them it lies.
+func _around(frames: Array) -> Array:
+	var a: Array = frames[0]
+	var b: Array = frames[-1]
+	for f: Array in frames:
 		if f[0] <= view_tick:
 			a = f
 		else:
 			b = f
 			break
-	var k := 0.0 if b[0] <= a[0] else clampf((view_tick - a[0]) / float(b[0] - a[0]), 0.0, 1.0)
+	return [a[1], b[1], 0.0 if b[0] <= a[0] else clampf((view_tick - a[0]) / float(b[0] - a[0]), 0.0, 1.0)]
+
+func _blend(r: Remote) -> void:
+	var f := _around(r.frames)
 	var s := r.sim
-	s.pos.x = lerpf(a[1].x, b[1].x, k)
-	s.pos.z = lerpf(a[1].z, b[1].z, k)
-	s.yaw = lerp_angle(a[1].yaw, b[1].yaw, k)
-	s.turret = lerp_angle(a[1].turret, b[1].turret, k)
-	s.gun = lerpf(a[1].gun, b[1].gun, k)
-	s.vl = b[1].speed
-	s.vr = b[1].speed
-	s.alive = b[1].alive
-	r.state = b[1]
+	s.pos.x = lerpf(f[0].x, f[1].x, f[2])
+	s.pos.z = lerpf(f[0].z, f[1].z, f[2])
+	s.yaw = lerp_angle(f[0].yaw, f[1].yaw, f[2])
+	s.turret = lerp_angle(f[0].turret, f[1].turret, f[2])
+	s.gun = lerpf(f[0].gun, f[1].gun, f[2])
+	s.vl = f[1].speed
+	s.vr = f[1].speed
+	s.alive = f[1].alive
+	r.state = f[1]
 	s.settle(terrain)

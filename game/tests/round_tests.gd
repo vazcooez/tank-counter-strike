@@ -1,0 +1,363 @@
+extends SceneTree
+## Rules of rounds, drivers, money and sight, tested on the real server code without a network.
+## Run: godot --headless --path game -s tests/round_tests.gd
+var failed := 0
+var count := 0
+var s: GameServer
+const IDLE := {}
+
+func check(ok: bool, what: String) -> void:
+	count += 1
+	failed += int(not ok)
+	print(("  ok    " if ok else "  FAIL  ") + what)
+
+func flat() -> Terrain:
+	var t := Terrain.new()
+	t.slug = "farmland"
+	t.size = 1000.0
+	t.cell = t.size / (Terrain.N - 1)
+	t.heights.resize(Terrain.N * Terrain.N)
+	t.ground.resize(Terrain.N * Terrain.N)
+	t.trees.resize(Terrain.N * Terrain.N)
+	t.bushes.resize(Terrain.N * Terrain.N)
+	t.info = {"spawns": {"red": [100.0, 500.0], "blue": [900.0, 500.0]}}
+	return t
+
+func server(red: int, blue: int, kind := 1) -> void:
+	if s:
+		s.free()
+	s = GameServer.new()
+	s.rng.seed = 5
+	s.terrain = flat()
+	s.config.put("buy_seconds", "1")
+	s.config.put("end_seconds", "1")
+	for i in red + blue:
+		join(i + 1, 0 if i < red else 1, kind)
+	s._begin_match()
+
+func join(id: int, team: int, kind := 1) -> GameServer.Player:
+	var p := GameServer.Player.new()
+	p.peer = id
+	p.id = id
+	p.tank.id = id
+	p.name = "P%d" % id
+	p.team = team
+	p.next_team = team
+	p.kind = kind
+	p.money = s.config.starting_money
+	p.tank.setup(kind)
+	s.players[id] = p
+	s.by_id[id] = p
+	return p
+
+func p(id: int) -> GameServer.Player:
+	return s.players[id]
+
+## Advance the match; `inputs` is id -> changes to an empty input.
+func run(sec: float, inputs := {}) -> void:
+	for _k in roundi(sec * 30.0):
+		s.tick += 1
+		s._step_match()
+		for q: GameServer.Player in s.players.values():
+			if not q.active:
+				continue
+			var i := Wire.blank_input()
+			i.aim = q.tank.pos + q.tank.basis * Vector3(0, 1.5, -100)
+			i.merge(inputs.get(q.id, {}), true)
+			q.last_seq += 1
+			i.seq = q.last_seq
+			q.queue.append(i)
+			s._step_player(q)
+		s._step_people()
+		s._step_shells()
+		for c: Array in s.clouds.duplicate():
+			c[1] -= Defs.TICK
+			if c[1] <= 0.0:
+				s.clouds.erase(c)
+		s._step_vision()
+
+func to_round() -> void:
+	run(1.1)
+
+func place(id: int, x: float, z: float, yaw := 0.0) -> void:
+	var t := p(id).tank
+	t.pos = Vector3(x, 0, z)
+	t.yaw = yaw
+	t.vl = 0.0
+	t.vr = 0.0
+	t.settle(s.terrain)
+	p(id).rig.driver.pos = t.pos
+
+func on_foot(id: int, x: float, z: float) -> void:
+	p(id).rig.inside = false
+	p(id).rig.driver.pos = Vector3(x, 0, z)
+
+func _init() -> void:
+	print("Rounds")
+	server(2, 2)
+	check(s.phase == Defs.BUY and s.number == 1 and p(1).money == 4000, "A match starts with a buy phase and the server's starting money")
+	run(0.9, {1: {"throttle": 1.0, "fire": true}})
+	check(p(1).tank.shells[0] == 10, "Guns are safe in the buy phase")
+	run(0.2)
+	check(s.phase == Defs.ROUND, "The round follows the buy phase")
+	s._lose_tank(p(3), "test")
+	run(0.1)
+	check(s.phase == Defs.ROUND and not p(3).living(), "Losing one of two does not end the round, and the player is out")
+	run(8.0)
+	check(not p(3).living(), "A player who is out stays out until the next round")
+	s._lose_tank(p(4), "test")
+	check(s.phase == Defs.ROUND_END and s.wins == [1, 0], "The round is won when the whole enemy team is out")
+	check(p(1).money == 7000 and p(3).money == 6000, "The winners earn $3,000 and the losers $2,000")
+	run(1.1)
+	check(s.phase == Defs.BUY and s.number == 2 and p(3).living() and p(4).living(), "Everyone is back for the next round")
+	to_round()
+	s._kill_driver(p(1), "test")
+	s.left = 0.01
+	run(0.1)
+	check(s.phase == Defs.ROUND_END and s.wins == [1, 1], "When time runs out the team with more living drivers wins")
+	run(1.1)
+	to_round()
+	s.left = 0.01
+	run(0.1)
+	check(s.results.back() == -1, "Equal numbers at the end of the time make a draw")
+	for n in 3:
+		run(1.1)
+		to_round()
+		s._lose_tank(p(3), "test")
+		s._lose_tank(p(4), "test")
+	run(1.1)
+	check(s.number == 7 and s.swapped and p(1).tank.pos.x > 800.0, "The teams change sides after round 6")
+	for n in 3:
+		to_round()
+		s._lose_tank(p(3), "test")
+		s._lose_tank(p(4), "test")
+		run(1.1)
+	check(s.phase == Defs.MATCH_END and s.wins == [7, 1], "Seven round wins end the match")
+
+	print("Teams and places")
+	server(3, 3)
+	to_round()
+	var late := join(9, 0)
+	run(1.0)
+	check(not late.living(), "A player who joins during a round waits")
+	s._end_round(0, "test")
+	run(1.1)
+	check(late.living(), "and plays from the next buy phase")
+	server(20, 20)
+	for i in 6:
+		join(100 + i, i % 2)
+	s._begin_round()
+	check(s._team_size(0) == 20 and s._team_size(1) == 20 and not p(100).active, "The 41st player waits for a place")
+	var apart := INF
+	for a: TankSim in s.tanks:
+		for b: TankSim in s.tanks:
+			if a != b:
+				apart = minf(apart, a.pos.distance_to(b.pos))
+	check(s.tanks.size() == 40 and apart > 9.0, "All 40 tanks start clear of each other (%.0f m)" % apart)
+	server(3, 1)
+	check(s._team_size(0) - s._team_size(1) <= 2, "Teams stay balanced on joining")
+
+	print("Shop")
+	server(1, 1)
+	s._buy(p(1), "side_skirts")
+	check(p(1).money == 3000 and p(1).tank.spec.armor.side == 65 and Defs.tank(1).armor.side == 50, "Side skirts add 15 mm and cost $1,000")
+	s._buy(p(1), "side_skirts")
+	check(p(1).money == 3000, "An upgrade can be bought only once")
+	s._buy(p(1), "long_gun")
+	s._buy(p(1), "front_plates")
+	check(p(1).money == 500 and not p(1).tank.items.has("front_plates"), "Nothing can be bought without the money")
+	s._refund(p(1), "long_gun")
+	check(p(1).money == 3000 and not p(1).tank.items.has("long_gun"), "A purchase can be refunded in full")
+	s._buy(p(1), "tungsten5")
+	check(p(1).tank.shells[2] == 5, "Shells arrive in the tank")
+	s._choose_tank(p(1), 2)
+	check(p(1).money == 4000 and p(1).tank.kind == 2 and p(1).tank.items.is_empty() and p(1).tank.shells[2] == 0, "Changing tank refunds the purchases of this phase")
+	for k in 12:
+		s._buy(p(1), "ap5")
+	check(p(1).tank.shells[0] == 43, "A Bulwark carries at most 45 shells (%d)" % p(1).tank.shells[0])
+	to_round()
+	var had := p(1).money
+	s._buy(p(1), "ap5")
+	s._refund(p(1), "ap5")
+	check(p(1).money == had, "The shop is closed during the round")
+	p(1).tank.hp[Defs.GUN] = 0.0
+	p(1).tank.items["camo"] = true
+	p(1).tank.shells[0] = 3
+	s._lose_tank(p(2), "test")
+	run(1.1)
+	check(p(1).tank.items.has("camo") and p(1).tank.hp[Defs.GUN] == 100.0 and p(1).tank.shells[0] == 8, "A survivor keeps items, is repaired and gets the free shells")
+	p(2).tank.items["camo"] = true
+	to_round()
+	s._lose_tank(p(2), "test")
+	run(1.1)
+	check(p(2).tank.items.is_empty(), "A player who was out starts with a standard tank")
+
+	print("Driver")
+	server(2, 2)
+	to_round()
+	place(1, 500, 500)
+	place(3, 500, 400, PI)
+	p(1).tank.hp[Defs.TRACK_L] = 0.0
+	run(1.0, {1: {"use": true}})
+	check(p(1).rig.inside, "Climbing out takes more than one second")
+	run(1.2, {1: {"use": true}})
+	check(not p(1).rig.inside and p(1).rig.driver.pos.x < 499.0, "After two seconds the driver stands beside the tank")
+	run(8.0, {1: {"repair": true}})
+	check(p(1).tank.part(Defs.TRACK_L) == Defs.BROKEN and p(1).tank.fix[Defs.TRACK_L] > 0.4, "A track is not repaired in 8 s")
+	run(1.0)
+	run(7.3, {1: {"repair": true}})
+	check(p(1).tank.part(Defs.TRACK_L) == Defs.OK, "An interrupted repair keeps its progress; 15 s in all")
+	run(2.2, {1: {"use": true}})
+	check(p(1).rig.inside, "and the driver climbs back in")
+	place(2, 504.5, 500)
+	p(2).tank.hp[Defs.TRACK_L] = 0.0
+	on_foot(1, 502.4, 500)
+	had = p(1).money
+	run(15.5, {1: {"repair": true}})
+	check(p(2).tank.part(Defs.TRACK_L) == Defs.OK and p(1).money == had + 200, "Repairing a teammate's tank works and pays $200")
+	place(1, 600, 600)
+	on_foot(1, 500, 470)
+	place(3, 500, 420, PI)
+	run(4.0, {3: {"aim": Vector3(500, 1, 470)}})
+	run(1.0, {3: {"aim": Vector3(500, 1, 470), "mg": true}})
+	check(not p(1).living() and p(3).drivers == 1, "The machine gun kills a driver on foot")
+	check(p(1).tank.alive and s.phase == Defs.ROUND, "The empty tank stays, but its player is out")
+	server(2, 2)
+	to_round()
+	place(1, 500, 470, PI / 2)
+	on_foot(1, 500, 474)
+	place(3, 500, 420, PI)
+	place(2, 560, 600)
+	place(4, 440, 300)
+	run(2.0, {3: {"aim": Vector3(500, 1, 474), "mg": true}})
+	check(p(1).living() and p(1).rig.driver.health == 100.0, "A tank shields the driver behind it")
+	var man := p(1).rig.driver
+	s._blast_people(man.pos + Vector3(3, 0.2, 0), 7.0, 130.0, 3, "high-explosive", null)
+	check(man.health < 60.0 and man.health > 0.0, "A blast 3 m away wounds the driver (%d health left)" % man.health)
+	p(3).tank.vl = 5.0
+	p(3).tank.vr = 5.0
+	p(3).tank.pos = man.pos
+	s._step_people()
+	check(not p(1).living(), "A moving enemy tank runs the driver over")
+	server(2, 2)
+	to_round()
+	place(1, 500, 500)
+	on_foot(1, 480, 500)
+	s._lose_tank(p(1), "test")
+	check(p(1).living() and not p(1).tank.alive, "A driver who bailed out lives on when the tank is lost")
+	place(2, 500, 520)
+	on_foot(2, 502.6, 502)
+	place(1, 500, 502)
+	p(1).tank.alive = true
+	s._lose_tank(p(1), "test")
+	check(not p(2).living(), "An exploding tank kills people beside it")
+	server(1, 1)
+	to_round()
+	p(1).tank.hp[Defs.FUEL] = 0.0
+	p(1).tank.fire_time = 15.0
+	run(5.0, {1: {"douse": true}})
+	check(p(1).tank.fire_time > 0.0, "Without an extinguisher the fire burns on")
+	p(1).douse = 1
+	run(0.2, {1: {"douse": true}})
+	check(p(1).tank.fire_time < 0.0 and p(1).douse == 0, "An extinguisher puts out one fire")
+	p(1).tank.fire_time = 2.0
+	run(2.2)
+	check(not p(1).tank.alive and not p(1).living() and s.phase != Defs.ROUND, "A fire left to burn destroys the tank with its driver")
+
+	print("Damage and pay")
+	server(2, 2)
+	to_round()
+	var sh := Ballistics.Shell.new()
+	sh.owner = 1
+	had = p(1).money
+	s._hurt(sh, p(3).tank, {Defs.GUN: 200.0})
+	check(p(1).money == had + 150 and p(1).parts == 1, "Breaking an enemy part pays $150")
+	s._hurt(sh, p(3).tank, {Defs.AMMO: 200.0})
+	check(p(1).kills == 1 and p(1).money == had + 900, "A destroyed tank pays $600 more")
+	s._hurt(sh, p(2).tank, {Defs.GUN: 200.0})
+	check(p(2).tank.part(Defs.GUN) == Defs.OK, "Friendly fire is off")
+	s.config.put("friendly_fire", "on")
+	s._hurt(sh, p(2).tank, {Defs.AMMO: 200.0})
+	check(not p(2).tank.alive and p(1).money == had + 300, "With friendly fire on, destroying a teammate costs $600")
+
+	print("Sight")
+	server(2, 2)
+	to_round()
+	place(2, 100, 900)
+	place(4, 900, 900)
+	place(1, 300, 500)
+	place(3, 650, 500)
+	run(0.5)
+	check(p(1).sees.has(3), "A Drover sees a tank at 350 m")
+	place(3, 720, 500)
+	run(0.5)
+	check(not p(1).sees.has(3), "but not at 420 m")
+	p(3).revealed = 1.0
+	run(0.4)
+	check(p(1).sees.has(3), "unless it has just fired")
+	place(3, 650, 500)
+	s.clouds.append([Vector3(500, 0, 500), 2.0])
+	p(3).revealed = 0.0
+	run(0.5)
+	check(not p(1).sees.has(3), "Smoke blocks the view")
+	run(2.0)
+	check(p(1).sees.has(3), "until it clears")
+	place(4, 500, 500, PI / 2)
+	s._lose_tank(p(4), "test")
+	run(0.5)
+	check(not p(1).sees.has(3), "A wreck blocks the view")
+	place(4, 900, 900)
+	run(3.5)
+	p(3).tank.items["camo"] = true
+	run(0.5)
+	check(not p(1).sees.has(3), "A camouflage net hides a tank that stands still")
+	p(3).tank.items.clear()
+	s.terrain.bushes[s.terrain._index(650, 500)] = 1
+	run(0.5)
+	check(not p(1).sees.has(3), "A bush halves the distance")
+	place(3, 900, 100)
+	on_foot(3, 420, 500)
+	run(0.5)
+	check(p(1).men.has(3), "A driver on foot is seen at 120 m")
+	run(0.5, {3: {"stance": 2}})
+	check(not p(1).men.has(3), "but not when lying down")
+	p(2).sees.clear()
+	s._kill_driver(p(1), "test")
+	check(p(1).watch == 2 and not s._can_see(p(1), 3), "A dead player looks through a teammate's eyes and sees no more than they do")
+
+	print("Settings and data")
+	var c := ServerConfig.new()
+	check(c.put("starting_money", "99999") == "" and c.starting_money == 16000, "Settings are kept within limits")
+	check(c.put("maps", "farmland, nowhere") != "" and c.put("round_seconds", "abc") != "", "Wrong settings are refused with a message")
+	check(c.put("maps", "quarry, farmland") == "" and c.names("maps") == ["quarry", "farmland"], "The map list can be chosen")
+	var r := RandomNumberGenerator.new()
+	r.seed = 3
+	var fine := true
+	for k in 3000:
+		var b := PackedByteArray()
+		b.resize(r.randi_range(0, 90))
+		for j in b.size():
+			b[j] = r.randi() & 255
+		for i: Dictionary in Wire.unpack_inputs(b):
+			fine = fine and absf(i.throttle) <= 1.0 and absf(i.steer) <= 1.0 and i.shell <= 2 and i.stance <= 2 and i.aim.is_finite()
+	check(fine, "Random input data never gives an illegal input")
+	for bad: Variant in [null, "x", [], {}, 1e30, -5]:
+		for kind: String in ["buy", "refund", "tank", "team", "watch", "chat", "nonsense"]:
+			p(2).requests = 0
+			s.on_request(2, kind, {"item": bad, "kind": bad, "team": bad, "step": bad, "text": bad})
+	check(true, "Nonsense requests do no harm")
+	var rig := Rig.new()
+	rig.tank.setup(1)
+	rig.start(Transform3D(Basis(), Vector3(400, 0, 400)), s.terrain)
+	rig.tank.reload = 2.5
+	rig.inside = false
+	rig.driver.stance = 2
+	rig.driver.health = 41.0
+	var copy := Rig.new()
+	copy.tank.setup(1)
+	var got := Wire.unpack_self(Wire.pack_self(rig, [300, 4, 0.5]))
+	copy.restore(got[0], s.terrain)
+	check(str(copy.save()) == str(rig.save()) and got[1][0] == 300 and got[1][1] == 4, "A tank and driver survive the trip over the network unchanged")
+	s.free()
+	print("%d checks, %d failed" % [count, failed])
+	quit(1 if failed else 0)
