@@ -187,6 +187,7 @@ func _enter() -> void:
 	add_child(hud)
 	if client.has_meta("login"):
 		client.ask("chat", {"text": "/login " + client.get_meta("login")})
+		client.remove_meta("login")
 	if options.has("autoplay") and bot == null:
 		bot = Bot.new()
 		bot.client = client

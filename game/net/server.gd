@@ -406,7 +406,7 @@ func _command(p: Player, text: String) -> void:
 		if config.admin_password != "" and rest == config.admin_password and p.tries <= 5:
 			p.admin = true
 			p.tries = 0
-			_tell(p, "You are the admin. Commands: /status /kick name /ban name /map name /restart /set setting value /say text")
+			_tell(p, "You are the admin. Type /status, /map or /restart in the chat.")
 		else:
 			_tell(p, "Wrong password.")
 		return
