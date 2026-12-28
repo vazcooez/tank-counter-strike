@@ -10,7 +10,7 @@ const ABOUT := {
 	"starting_money": [4000, "Money at the start of a match (0 to 16000)"],
 	"earn_money": [true, "Players earn money during the match"],
 	"buy_seconds": [30, "Length of the buy phase"],
-	"round_seconds": [360, "Longest a round can last"],
+	"round_minutes": [10000, "Playing time: the longest a round can last, in minutes (1 to 100000)"],
 	"end_seconds": [8, "Pause after a round"],
 	"wins_needed": [7, "Round wins that end the match"],
 	"max_rounds": [13, "The match also ends after this many rounds"],
@@ -21,7 +21,7 @@ const ABOUT := {
 	"sight_multiplier": [1.0, "Sight range of every tank and driver (0.3 to 3)"],
 	"repair_multiplier": [1.0, "Repair time (0.1 to 5)"],
 }
-const LIMITS := {"port": [1, 65535], "active_players": [2, 40], "starting_money": [0, 16000], "buy_seconds": [1, 300], "round_seconds": [10, 3600], "end_seconds": [1, 60],
+const LIMITS := {"port": [1, 65535], "active_players": [2, 40], "starting_money": [0, 16000], "buy_seconds": [1, 300], "round_minutes": [1, 100000], "end_seconds": [1, 60],
 	"wins_needed": [1, 99], "max_rounds": [1, 199], "sight_multiplier": [0.3, 3.0], "repair_multiplier": [0.1, 5.0]}
 
 var values: Dictionary = {}
@@ -36,6 +36,11 @@ func _get(key: StringName) -> Variant:
 
 ## Returns "" or what is wrong with the value.
 func put(key: String, text: String) -> String:
+	if key == "round_seconds":                  # the name in older versions, and handy for tests
+		if not text.strip_edges().is_valid_float():
+			return "'round_seconds' must be a number."
+		values.round_minutes = clampf(text.to_float(), 10.0, 6000000.0) / 60.0
+		return ""
 	if not ABOUT.has(key):
 		return "Unknown setting '%s'." % key
 	var now: Variant = ABOUT[key][0]
@@ -90,6 +95,8 @@ func reload() -> void:
 	for line in FileAccess.get_file_as_string(path).split("\n"):
 		line = line.strip_edges()
 		if line == "" or line.begins_with("#") or not "=" in line:
+			continue
+		if line.replace(" ", "") == "round_seconds=360":      # the old standard value, which nobody chose
 			continue
 		var wrong := put(line.get_slice("=", 0).strip_edges(), line.substr(line.find("=") + 1))
 		if wrong:

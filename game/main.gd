@@ -42,7 +42,7 @@ func _serve() -> void:
 		var beside := "" if OS.has_feature("editor") else OS.get_executable_path().get_base_dir() + "/"
 		s.config.open(options.get("config", beside + "server.cfg"))
 	for k: String in options:
-		if ServerConfig.ABOUT.has(k):
+		if ServerConfig.ABOUT.has(k) or k == "round_seconds":
 			var wrong: String = s.config.put(k, options[k])
 			if wrong:
 				printerr(wrong)

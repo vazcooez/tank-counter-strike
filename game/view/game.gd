@@ -87,7 +87,7 @@ func _host(map: String, fill: int) -> void:
 	for k: String in menu.host_settings():
 		args += ["--" + k, str(menu.host_settings()[k])]
 	for k: String in options:
-		if ServerConfig.ABOUT.has(k) and k != "name":
+		if (ServerConfig.ABOUT.has(k) and k != "name") or k == "round_seconds":
 			args += ["--" + k, options[k]]
 	server_pid = _run(args)
 	if server_pid <= 0:
