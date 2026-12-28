@@ -14,6 +14,7 @@ var servers: VBoxContainer
 var map_pick: OptionButton
 var fill_pick: OptionButton
 var money_pick: OptionButton
+var minutes: LineEdit
 var host_password: LineEdit
 var team_buttons: Array[Button] = []
 var tank_buttons: Array[Button] = []
@@ -96,6 +97,19 @@ func _ready() -> void:
 		money_pick.add_item("Start with " + Style.money(n), n)
 	money_pick.selected = 2
 	r2.add_child(money_pick)
+	var r3 := Style.row(right, 8)
+	r3.add_child(Style.label("Playing time per round", 16))
+	minutes = _edit(r3, str(settings.get_value("server", "minutes", ServerConfig.ABOUT.round_minutes[0])), str(ServerConfig.ABOUT.round_minutes[0]), 100, 6)
+	minutes.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	minutes.text_changed.connect(func(t: String) -> void:       # digits only
+		var clean := ""
+		for ch in t:
+			clean += ch if ch in "0123456789" else ""
+		if clean != t:
+			minutes.text = clean
+			minutes.caret_column = clean.length())
+	r3.add_child(Style.label("minutes", 16))
+	right.move_child(r3, r2.get_index())
 	host_password = _edit(r2, "", "Password, if any", 150, 60)
 	r2.add_child(Style.button("Host", 110, func() -> void:
 		_save()
@@ -134,8 +148,13 @@ func _edit(parent: Node, text: String, hint: String, width: float, most: int) ->
 	parent.add_child(e)
 	return e
 
+## Minutes typed by the host; an empty box means the standard time.
+func playing_time() -> int:
+	var limits: Array = ServerConfig.LIMITS.round_minutes
+	return clampi(int(minutes.text), limits[0], limits[1]) if minutes.text else int(ServerConfig.ABOUT.round_minutes[0])
+
 func host_settings() -> Dictionary:
-	var d := {"starting_money": money_pick.get_selected_id()}
+	var d := {"starting_money": money_pick.get_selected_id(), "round_minutes": playing_time()}
 	if host_password.text:
 		d.password = host_password.text
 	return d
@@ -216,6 +235,8 @@ func _save() -> void:
 	for k: String in choice:
 		settings.set_value("player", k, choice[k])
 	settings.set_value("server", "address", address.text)
+	minutes.text = str(playing_time())
+	settings.set_value("server", "minutes", playing_time())
 	settings.save("user://settings.cfg")
 
 func say(text: String) -> void:

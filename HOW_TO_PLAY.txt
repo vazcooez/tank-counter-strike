@@ -10,6 +10,8 @@ PLAY WITH FRIENDS
    Same network: the server shows up in the list by itself.
    Over the internet: forward UDP port 27500 on the host's router, then use its public address.
    Allow the game through Windows Firewall when asked.
+The host can type the playing time of a round, in minutes. It is 10000 at first, so a round ends when one team is out.
+During a game the host can change it for the next round by typing in the chat: /set round_minutes 20
 Playing alone? Choose some practice players before you host.
 
 A MATCH

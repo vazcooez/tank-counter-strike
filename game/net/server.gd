@@ -539,7 +539,7 @@ func _step_match() -> void:
 		Defs.BUY:
 			if left <= 0.0:
 				phase = Defs.ROUND
-				left = config.round_seconds
+				left = config.round_minutes * 60.0
 				for p: Player in players.values():
 					p.bought.clear()
 					_hold(p)
