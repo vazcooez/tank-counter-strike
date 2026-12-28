@@ -1,0 +1,25 @@
+TANK COUNTER-STRIKE - phase 1 (drive and shoot)
+
+Unzip everything, then start TankCounterStrike.exe.
+Windows may warn about an unknown publisher, because the game is not signed.
+Choose "More info", then "Run anyway".
+
+PLAY WITH FRIENDS
+1. One person chooses a map and clicks "Host on this PC", or runs "Start server.bat".
+2. Everyone else types that PC's address and clicks "Join server".
+   Same network: the local address, such as 192.168.1.20 (run "ipconfig" to see it).
+   Over the internet: forward UDP port 27500 on the host's router, then use its public address.
+   Allow the game through Windows Firewall when asked.
+
+CONTROLS
+W A S D       drive               1 2 3        shell type
+Mouse         aim                 Wheel        zoom
+Left click    fire                Right drag   turn the camera
+Tab           scores              Backspace    give up the tank, get a new one
+Esc           menu
+
+There is no health bar: each hit breaks a part. Shoot tracks to stop a tank, the
+gun to silence it, the engine to pin it, and the ammunition to destroy it.
+
+LINUX SERVER
+./tank-server.x86_64 --headless -- --map quarry --port 27500 --name "My server"

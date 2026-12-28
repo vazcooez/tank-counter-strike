@@ -1,0 +1,140 @@
+extends SceneTree
+## Run: godot --headless --path game -s tests/run_tests.gd
+var failed := 0
+var count := 0
+
+func check(ok: bool, what: String) -> void:
+	count += 1
+	if not ok:
+		failed += 1
+	print(("  ok    " if ok else "  FAIL  ") + what)
+
+func flat() -> Terrain:
+	var t := Terrain.new()
+	t.size = 1000.0
+	t.cell = t.size / (Terrain.N - 1)
+	t.heights.resize(Terrain.N * Terrain.N)
+	t.ground.resize(Terrain.N * Terrain.N)
+	t.trees.resize(Terrain.N * Terrain.N)
+	return t
+
+func ramp(deg: float) -> Terrain:
+	var t := flat()
+	for j in Terrain.N:
+		for i in Terrain.N:
+			t.heights[j * Terrain.N + i] = i * t.cell * tan(deg_to_rad(deg))
+	return t
+
+func make(kind: int, t: Terrain, x := 500.0, z := 500.0, yaw := 0.0) -> TankSim:
+	var s := TankSim.new()
+	s.setup(kind)
+	s.spawn_at(Transform3D(Basis(Vector3.UP, yaw), Vector3(x, 0, z)), t)
+	return s
+
+func input(th := 0.0, st := 0.0, aim := Vector3(500, 1, 0), fire := false, shell := 0) -> Dictionary:
+	return {"throttle": th, "steer": st, "aim": aim, "fire": fire, "shell": shell}
+
+func shell(from: Vector3, to: Vector3, type := 0, pen := [120, 100]) -> Ballistics.Shell:
+	var s := Ballistics.Shell.new()
+	s.pos = from
+	s.vel = (to - from).normalized() * 800.0
+	s.type = type
+	s.pen = pen
+	s.travelled = 100.0
+	return s
+
+func run(s: TankSim, i: Dictionary, sec: float, t: Terrain, others: Array = []) -> void:
+	for _k in int(sec / Defs.TICK):
+		s.step(i, Defs.TICK, t, others)
+
+func _init() -> void:
+	seed(1)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var t := flat()
+	print("Movement")
+	for k in 4:
+		var s := make(k, t)
+		var top: float = s.spec.speed_kmh[0]
+		run(s, input(1), 1.0, t)
+		var early := s.speed() * 3.6
+		run(s, input(1), 14.0, t)
+		check(early < top * 0.75 and absf(s.speed() * 3.6 - top) < 1.5, "%s builds up to %d km/h (%.0f after 1 s, %.1f after 15 s)" % [s.spec.name, top, early, s.speed() * 3.6])
+		var v := s.speed()
+		run(s, input(), 1.0, t)
+		check(s.speed() > 0.3 * v and s.speed() < v, "%s coasts when the throttle is released" % s.spec.name)
+	var p := make(1, t)
+	run(p, input(0, 1), 2.0, t)
+	check(p.pos.distance_to(Vector3(500, 0, 500)) < 0.2 and p.yaw < -0.5, "Pivots on the spot, D turns right (%.0f deg)" % rad_to_deg(p.yaw))
+	p = make(1, t)
+	p.hp[Defs.TRACK_L] = 0.0
+	run(p, input(1), 4.0, t)
+	check(p.pos.distance_to(Vector3(500, 0, 500)) < 4.0 and absf(p.yaw) > 0.3, "A broken left track leaves only a turn on the spot")
+	p = make(1, t)
+	p.hp[Defs.ENGINE] = 0.0
+	run(p, input(1, 1), 3.0, t)
+	check(p.pos.distance_to(Vector3(500, 0, 500)) < 0.01, "A broken engine stops all movement")
+	var hill := ramp(20)
+	p = make(1, hill, 300, 500, -PI / 2)
+	run(p, input(1), 10.0, hill)
+	check(p.speed() > 0.5 and p.speed() * 3.6 < 40, "Climbs a 20 degree slope slower than on the flat (%.0f km/h)" % (p.speed() * 3.6))
+	var x := p.pos.x
+	run(p, input(), 4.0, hill)
+	x = p.pos.x
+	run(p, input(), 3.0, hill)
+	check(absf(p.pos.x - x) < 0.05, "Holds still on that slope")
+	var cliff := ramp(35)
+	p = make(1, cliff, 300, 500, -PI / 2)
+	run(p, input(1), 6.0, cliff)
+	check(p.pos.x < 301.0, "Cannot climb 35 degrees")
+	p = make(1, t)
+	run(p, input(0, 0, Vector3(1000, 1, 500)), 1.0, t)
+	check(absf(rad_to_deg(p.turret) + 28.0) < 2.0, "Turret turns at its own rate (%.0f deg in 1 s)" % rad_to_deg(p.turret))
+	p = make(3, t)
+	run(p, input(0, 0, Vector3(1000, 1, 500)), 5.0, t)
+	check(absf(rad_to_deg(p.turret) + 12.0) < 0.1, "Thornback's gun stops at 12 degrees")
+	var a := make(1, t, 500, 500)
+	var b := make(1, t, 500, 480)
+	run(a, input(1), 8.0, t, [a, b])
+	check(a.pos.z > 485.0, "Tanks do not drive through each other")
+
+	print("Damage")
+	var shoot := func(kind: int, from: Vector3, at: Vector3, type: int, pen: Array) -> Dictionary:
+		var target := make(kind, t)
+		var sh := shell(from, at, type, pen)
+		return Ballistics.hit_tank(sh, at - from + (at - from).normalized() * 5.0, target, rng)
+	var r: Dictionary = shoot.call(1, Vector3(500.3, 1.25, 400), Vector3(500.3, 1.25, 497), 0, [120, 100])
+	check(r.result == Defs.HIT_PIERCED, "Drover pierces a Drover's front at 100 m")
+	r = shoot.call(2, Vector3(500.3, 1.25, 400), Vector3(500.3, 1.25, 497), 0, [120, 100])
+	check(r.result == Defs.HIT_STOPPED and r.parts.is_empty(), "Drover is stopped by a Bulwark's front, and nothing breaks")
+	r = shoot.call(1, Vector3(500, 1.1, 600), Vector3(500, 1.1, 503), 0, [120, 100])
+	check(r.result == Defs.HIT_PIERCED and r.parts.has(Defs.ENGINE), "A shot into the rear hits the engine")
+	r = shoot.call(1, Vector3(400, 0.85, 499.6), Vector3(498.5, 0.85, 499.6), 0, [120, 100])
+	check(r.parts.has(Defs.TRACK_L) and r.parts.has(Defs.AMMO), "A left side shot hits the track, then the ammunition")
+	r = shoot.call(1, Vector3(400, 0.3, 499.6), Vector3(498.5, 0.3, 499.6), 0, [120, 100])
+	check(r.parts.keys() == [Defs.TRACK_L], "A low shot hits only the track")
+	r = shoot.call(1, Vector3(470, 1.3, 495.4), Vector3(500, 1.3, 497.2), 0, [120, 100])
+	check(not r.is_empty() and r.result == Defs.HIT_RICOCHET and not r.done, "A glancing hit ricochets and flies on")
+	r = shoot.call(2, Vector3(500, 1.2, 400), Vector3(500, 1.2, 497), Defs.HE, [120, 100])
+	check(r.result != Defs.HIT_PIERCED and (r.parts.has(Defs.TRACK_L) or r.parts.has(Defs.TRACK_R)), "High-explosive hurts tracks without piercing")
+	p = make(1, t)
+	p.shells = PackedInt32Array([1, 0, 0])
+	var shots := 0
+	for _k in 900:
+		if p.step(input(0, 0, Vector3(500, 1, 0), true), Defs.TICK, t, []):
+			shots += 1
+	check(shots == 1, "No shells left means no more shots")
+
+	print("Maps")
+	for slug in Defs.MAPS:
+		var m := Terrain.load_map(slug)
+		var ok := true
+		for team in 2:
+			for slot in 20:
+				var s := TankSim.new()
+				s.setup(2)
+				s.spawn_at(m.spawn(team, slot), m)
+				ok = ok and s._blocked_points(s.pos, s.yaw, m) == 0
+		check(ok, "%s: all 40 spawn places are clear" % slug)
+	print("%d checks, %d failed" % [count, failed])
+	quit(1 if failed else 0)
