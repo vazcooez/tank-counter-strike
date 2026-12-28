@@ -1,0 +1,94 @@
+# Tests and builds main and work branches, and runs the game on Windows.
+# Only main publishes a release.
+name: Build and release
+on:
+  push:
+    branches: [main, 'claude/**']
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+env:
+  GODOT_VERSION: 4.8-stable
+  ENGINE_SHA: 3b56f9fe8f0ea24c9af9ed820d6f7897664aef4aa0fba5fa8cfc2ed6022782bba1a7a1ca69b940e680b0e942b3e154c651db1609c9eb9c96f31f2fad8352193b
+  TEMPLATES_SHA: 1a9f118018565249d83751c9278940b08c1c00bf5c02951a55741a122cefed497fe7178832ec3818b3887f7adab03b0e4f07b0526080325292d2a08679f7e307
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get Godot
+        run: |
+          curl -fsSL -o /tmp/e.zip "https://github.com/godotengine/godot/releases/download/$GODOT_VERSION/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          echo "$ENGINE_SHA  /tmp/e.zip" | sha512sum -c
+          unzip -q /tmp/e.zip -d /tmp/godot
+          echo "GODOT=/tmp/godot/Godot_v${GODOT_VERSION}_linux.x86_64" >> "$GITHUB_ENV"
+      - run: $GODOT --headless --path game --import
+      - run: $GODOT --headless --path game -s tests/run_tests.gd
+      - run: game/tests/net_check.sh 40 farmland 50
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get Godot and its export templates
+        run: |
+          B="https://github.com/godotengine/godot/releases/download/$GODOT_VERSION"
+          curl -fsSL -o /tmp/e.zip "$B/Godot_v${GODOT_VERSION}_linux.x86_64.zip" &
+          curl -fsSL -o /tmp/t.tpz "$B/Godot_v${GODOT_VERSION}_export_templates.tpz" &
+          wait
+          echo "$ENGINE_SHA  /tmp/e.zip" | sha512sum -c
+          echo "$TEMPLATES_SHA  /tmp/t.tpz" | sha512sum -c
+          unzip -q /tmp/e.zip -d /tmp/godot
+          D="$HOME/.local/share/godot/export_templates/${GODOT_VERSION/-/.}"
+          mkdir -p "$D"
+          unzip -qoj /tmp/t.tpz templates/version.txt 'templates/windows_release_x86_64*' templates/linux_release.x86_64 -d "$D"
+          echo "GODOT=/tmp/godot/Godot_v${GODOT_VERSION}_linux.x86_64" >> "$GITHUB_ENV"
+      - run: ./build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: dist/*.zip
+          retention-days: 7
+  windows:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+      - name: Run a server and eight test players from the Windows package
+        run: |
+          unzip -q TankCounterStrike-Windows.zip -d game && cd game
+          ./TankCounterStrike.console.exe --headless -- --server --map quarry --quit-after 40 > server.log 2>&1 &
+          sleep 6
+          ./TankCounterStrike.console.exe --headless -- --bots 8 --map quarry --connect 127.0.0.1 --quit-after 20 > bots.log 2>&1 || true
+          cat server.log bots.log
+          grep -q "joined=8/8" bots.log
+          ! grep -E "SCRIPT ERROR|^ERROR" server.log bots.log
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: dist
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v0.1.${{ github.run_number }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 && exit 0
+          gh release create "$TAG" dist/*.zip --target "$GITHUB_SHA" --title "Tank Counter-Strike $TAG" --notes-file HOW_TO_PLAY.txt --generate-notes

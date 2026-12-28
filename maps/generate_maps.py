@@ -182,6 +182,7 @@ def draw(ax, s, title):
     ax.set_title(title, fontsize=11); ax.set_xticks([]); ax.set_yticks([])
 
 def main(out):
+    game = pathlib.Path(__file__).resolve().parent.parent/"game"/"maps"
     fig, axes = plt.subplots(4, 3, figsize=(12, 16.9)); fig.subplots_adjust(.01, .01, .99, .975, .04, .09); rows = []
     for i, (slug, name, size, fn) in enumerate(MAPS):
         for seed in range(100*i, 100*i+60):
@@ -189,7 +190,8 @@ def main(out):
             if s: break
         else: sys.exit(f"{name}: no seed passed")
         d = out/slug; d.mkdir(parents=True, exist_ok=True); top = float(s.h.max())
-        Image.fromarray((s.h/top*65535).round().astype(np.uint16)).save(d/"height.png")
+        h16 = (s.h/top*65535).round().astype("<u2")
+        Image.fromarray(h16.astype(np.uint16)).save(d/"height.png")
         Image.fromarray(s.g.astype(np.uint8)).save(d/"ground.png"); Image.fromarray((s.trees*255).astype(np.uint8)).save(d/"trees.png")
         info = dict(name=name, seed=seed, size_m=size, height_range_m=round(top,1), ground_types=GROUND,
             spawns={"red":[RED[0]*size,RED[1]*size],"blue":[BLUE[0]*size,BLUE[1]*size]}, spawn_radius_m=60,
@@ -197,6 +199,9 @@ def main(out):
             medium_tank_seconds_to_centre={"red":round(s.t[0]),"blue":round(s.t[1])}, second_route_seconds={"red":round(s.t2[0]),"blue":round(s.t2[1])},
             drivable_percent=round(100*(1-s.block.mean())), buildings=s.buildings)
         (d/"map.json").write_text(json.dumps(info, indent=1))
+        # what the game loads: heights (u16), ground types (u8), trees (u8), row by row from the north-west
+        g = game/slug; g.mkdir(parents=True, exist_ok=True); (g/"map.json").write_text(json.dumps(info))
+        (g/"terrain.bin").write_bytes(h16.tobytes() + s.g.astype(np.uint8).tobytes() + s.trees.astype(np.uint8).tobytes())
         f, a = plt.subplots(figsize=(7,7.3)); draw(a, s, f"{name}, {size} m × {size} m"); f.savefig(d/"preview.png", dpi=130, bbox_inches="tight"); plt.close(f)
         draw(axes.flat[i], s, f"{i+1}. {name} ({size/1000:g} km)")
         print(f"{name:15} seed {seed:4} range {top:5.1f} m  red {s.t[0]:4.0f}s/{s.t2[0]:4.0f}s  blue {s.t[1]:4.0f}s/{s.t2[1]:4.0f}s  drivable {info['drivable_percent']}%  buildings {len(s.buildings)}")
