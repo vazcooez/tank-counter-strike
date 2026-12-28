@@ -136,6 +136,7 @@ func _init() -> void:
 				s.spawn_at(m.spawn(team, slot), m)
 				ok = ok and s._blocked_points(s.pos, s.yaw, m) == 0
 		check(ok, "%s: all 40 spawn places are clear" % slug)
+	light_tanks()
 	dark_ground()
 	equipment(t)
 	print("%d checks, %d failed" % [count, failed])
@@ -220,3 +221,28 @@ func equipment(t: Terrain) -> void:
 	var b := PackedByteArray()
 	Wire.pack_other(b, rig, false, 1000.0, rig.tank.gear() | Defs.GEAR_SMOKE)
 	check(b.size() == Wire.OTHER_SIZE and Wire.unpack_other(b, 0, 1000.0).gear == (1 << 4 | 1 << 6 | 1 << 9), "Others see what is fitted outside")
+
+## Forty tanks must stay cheap to draw, and mending them all at a new round must build nothing.
+func light_tanks() -> void:
+	var most := 0
+	var same := true
+	for kind in Defs.TANK_IDS.size():
+		var v := TankView.new()
+		v.build(kind, true)
+		v._fit((1 << 10) - 1)
+		var parts := v.find_children("*", "GeometryInstance3D", true, false)
+		most = maxi(most, parts.size())
+		var at := v.turret_node.transform
+		var paint := v.paint
+		v._wreck()
+		same = same and v.paint != paint and v.turret_node.transform != at
+		v._mend()
+		same = same and v.paint == paint and v.turret_node.transform == at and v.find_children("*", "GeometryInstance3D", true, false) == parts
+		var w := TankView.new()
+		w.build(kind, true)
+		same = same and w.find_children("*", "MeshInstance3D", true, false)[0].mesh == parts[0].mesh
+		v.free()
+		w.free()
+	check(most <= 28, "A tank with all equipment is at most 28 drawn parts (now %d)" % most)
+	check(same, "A wreck is mended without building it again, and tanks of a type share their shapes")
+	check(Defs.TANK_IDS.map(func(id: String) -> int: return int(Defs.tank(Defs.TANK_IDS.find(id)).zoom)) == [1, 2, 2, 3], "Turret sights magnify up to 1, 2, 2 and 3 times")

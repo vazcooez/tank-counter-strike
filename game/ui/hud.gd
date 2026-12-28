@@ -412,6 +412,8 @@ func _tag(at: Vector3, text: String, team: int, px: int, wide: float, tall: floa
 func _sight_frame() -> void:
 	var far: float = game.client.me.pos.distance_to(game.aim_point)
 	_text(game.aim_mark() + Vector2(-100, 64), "%d m" % roundi(far) if far < 1400.0 else "sky", 17, INK, HORIZONTAL_ALIGNMENT_CENTER, 200)
+	var most: int = game.most_zoom()
+	_mid(size.y - 118, "%dx" % game.zoom + ("   wheel: up to %dx" % most if most > 1 else ""), 17, Color(INK, 0.85))
 
 func _aim_marks(me: TankSim) -> void:
 	var mouse: Vector2 = game.aim_mark()
