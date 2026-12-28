@@ -344,7 +344,7 @@ func _init() -> void:
 	for bad: Variant in [null, "x", [], {}, 1e30, -5]:
 		for kind: String in ["buy", "refund", "tank", "team", "watch", "chat", "nonsense"]:
 			p(2).requests = 0
-			s.on_request(2, kind, {"item": bad, "kind": bad, "team": bad if kind != "chat" else false, "step": bad, "text": bad})
+			s.on_request(2, kind, {"item": bad, "kind": bad, "team": bad, "step": bad, "text": bad})
 	check(true, "Nonsense requests do no harm")
 	var rig := Rig.new()
 	rig.tank.setup(1)

@@ -26,8 +26,11 @@ jobs:
           unzip -q /tmp/e.zip -d /tmp/godot
           echo "GODOT=/tmp/godot/Godot_v${GODOT_VERSION}_linux.x86_64" >> "$GITHUB_ENV"
       - run: $GODOT --headless --path game --import
-      - run: $GODOT --headless --path game -s tests/run_tests.gd
-      - run: $GODOT --headless --path game -s tests/round_tests.gd
+      - name: Rules tests
+        run: |
+          for t in run_tests round_tests; do $GODOT --headless --path game -s tests/$t.gd 2>&1 | tee $t.log; done
+          ! grep -E "SCRIPT ERROR|FAIL" run_tests.log round_tests.log
+          grep -q ", 0 failed" run_tests.log && grep -q ", 0 failed" round_tests.log
       - run: game/tests/net_check.sh 40 farmland 50
       - run: LAG="150 2" game/tests/net_check.sh 10 ruined_town 40
   build:

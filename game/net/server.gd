@@ -168,7 +168,7 @@ func on_hello(id: int, protocol: int, info: Dictionary) -> void:
 			clean += c
 	p.name = clean.strip_edges() if clean.strip_edges() != "" else "Player %d" % p.id
 	p.key = str(info.get("key", "")).left(64)
-	p.practice = info.get("practice", false) == true
+	p.practice = is_same(info.get("practice"), true)
 	for q: Player in players.values():
 		if q.key == p.key:
 			p.key = ""                 # two copies of the game on one PC
@@ -337,7 +337,7 @@ func on_request(id: int, kind: String, data: Dictionary) -> void:
 				_lose_tank(p, "abandoned")
 				_kill_driver(p, "")
 		"chat":
-			_chat(p, str(data.get("text", "")).strip_edges().left(120), bool(data.get("team", false)))
+			_chat(p, str(data.get("text", "")).strip_edges().left(120), is_same(data.get("team"), true))
 
 func _choose_tank(p: Player, kind: int) -> void:
 	kind = _allowed(kind)
@@ -692,13 +692,13 @@ func _physics_process(_dt: float) -> void:
 	_step_vision()
 	if tick % 2 == 0:
 		_send_snapshots()
+	_send_intel()
 	if tick % 30 == 0:
-		_send_intel()
 		for p: Player in players.values():
 			p.messages = 0
 			if tick % 90 == 0:
 				p.requests = 0
-	if (roster_dirty and tick % 10 == 0) or tick % 150 == 0:
+	if (roster_dirty and tick % 10 == 1) or tick % 150 == 1:      # never together with a snapshot
 		_send_roster()
 	_answer_searches()
 	if hosted:
@@ -1212,6 +1212,8 @@ func _send_intel() -> void:
 	if phase == Defs.MATCH_END:
 		return
 	for p: Player in _reachable():
+		if p.id % 30 != tick % 30:         # once a second each, spread out to keep every step short
+			continue
 		var v := _eyes(p)
 		if v == null:
 			continue
