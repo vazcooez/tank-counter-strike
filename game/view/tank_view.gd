@@ -335,7 +335,7 @@ func _fit(bits: int) -> void:
 func _net(on_turret: Node3D, on_hull: Node3D, tw: float, th: float, tl: float, w: float, hz: float) -> void:
 	var r := RandomNumberGenerator.new()
 	r.seed = 3
-	var tones := [Color(0.42, 0.45, 0.20), Color(0.55, 0.49, 0.28), Color(0.33, 0.36, 0.17)]
+	var tones := [Color(0.33, 0.33, 0.18), Color(0.47, 0.41, 0.26), Color(0.26, 0.28, 0.16)]
 	for place in 2:
 		for t in 3:
 			var st := SurfaceTool.new()
