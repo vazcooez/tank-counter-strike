@@ -465,8 +465,6 @@ func _pay(p: Player, amount: int, why: String) -> void:
 	roster_dirty = true
 
 func _refundable(p: Player) -> int:
-	if phase != Defs.BUY:
-		return 0
 	var sum := 0
 	for item: String in p.bought:
 		sum += int(Defs.items()[item].price)
