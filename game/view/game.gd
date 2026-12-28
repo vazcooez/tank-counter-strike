@@ -35,8 +35,13 @@ var bot: Bot
 var was_loaded := true
 var sighting := false
 var sight_dir := Vector3.FORWARD      # where the player wants the gun to point; the turret follows it
+var zoom := 1                         # chosen with the wheel in the turret view
+var zoom_now := 1.0                   # the same, gliding
 var sight_basis := Basis.IDENTITY     # the view: always straight along the turret
 var tool_sound := 0.0
+var eased := 0                      # how many steps the graphics were lowered to keep the game smooth
+var slow := 0.0
+var settled := 0.0
 var sides_for := -1                 # round whose camera direction has been set
 
 func _ready() -> void:
@@ -179,6 +184,7 @@ func _enter() -> void:
 	fx = Effects.new()
 	world.add_child(fx)
 	fx.make_sounds()
+	TankView.prepare()
 	camera = Camera3D.new()
 	camera.near = 0.3
 	camera.far = 2600
@@ -234,6 +240,7 @@ func _sky() -> void:
 	var hot := slug in ["desert_dunes", "quarry"]
 	var wet := slug in ["marshland", "ruined_town"]
 	var env := Environment.new()
+	settled = -6.0                    # loading a map is always slow; do not judge by it
 	var sky := Sky.new()
 	var pm := ProceduralSkyMaterial.new()
 	pm.sky_top_color = Color(0.36, 0.42, 0.50) if cold or wet else Color(0.25, 0.42, 0.66)
@@ -274,6 +281,43 @@ func _sky() -> void:
 	var port := world.get_viewport()
 	port.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][quality]
 	port.scaling_3d_scale = [0.75, 1.0, 1.0][quality]
+	air = env
+	for k in eased:
+		_ease(k + 1)
+
+var air: Environment
+const EASE_STEPS := 4
+## A PC that cannot keep up gets simpler graphics, one step at a time, instead of a stuck game.
+func _ease(step: int) -> void:
+	var port := world.get_viewport()
+	var sun: DirectionalLight3D = world.find_children("*", "DirectionalLight3D", false, false)[0]
+	match step:
+		1:
+			air.ssao_enabled = false
+			port.msaa_3d = Viewport.MSAA_DISABLED
+		2:
+			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+			sun.directional_shadow_max_distance = minf(sun.directional_shadow_max_distance, 120)
+			air.glow_enabled = false
+		3:
+			port.scaling_3d_scale = minf(port.scaling_3d_scale, 0.67)
+		4:
+			sun.shadow_enabled = false
+			port.scaling_3d_scale = 0.5
+
+func _watch_speed(dt: float) -> void:
+	settled += dt
+	if settled < 0.0 or eased >= EASE_STEPS or not get_window().has_focus() or options.has("shots"):
+		slow = 0.0
+		return
+	slow = maxf(0.0, slow + (dt if dt > 1.0 / 30.0 else -dt * 2.0))
+	if slow > 3.0:
+		slow = 0.0
+		settled = -2.0
+		eased += 1
+		_ease(eased)
+		if eased == 1:
+			hud.say("Graphics made simpler to keep the game smooth")
 
 ## Our own view is ready to draw.
 func watching() -> bool:
@@ -283,14 +327,16 @@ func _input(e: InputEvent) -> void:
 	if not sighting or not watching():
 		return
 	if e is InputEventMouseMotion:
-		_steer_sight(-e.relative.x * 0.0020, -e.relative.y * 0.0020)
+		_steer_sight(-e.relative.x * 0.0020 / zoom_now, -e.relative.y * 0.0020 / zoom_now)
 
 func _unhandled_input(e: InputEvent) -> void:
 	if not watching():
 		return
 	if e is InputEventMouseButton and e.pressed:
 		var step := -1 if e.button_index == MOUSE_BUTTON_WHEEL_UP else (1 if e.button_index == MOUSE_BUTTON_WHEEL_DOWN else 0)
-		if not sighting:
+		if sighting:
+			zoom = clampi(zoom - step, 1, most_zoom())
+		else:
 			cam_goal = clampf(cam_goal * pow(1.15, step), 6.0 if client.living and not client.rig.inside else 14.0, 130.0)
 	if e is InputEventMouseMotion and Keys.down("turn"):
 		cam_yaw -= e.relative.x * 0.005
@@ -330,8 +376,14 @@ func _set_sighting(on: bool) -> void:
 		return
 	sighting = on
 	if on:
+		zoom = 1
+		zoom_now = 1.0
 		sight_basis = _turret_basis()
 		sight_dir = -sight_basis.z
+
+## How far the sight of this type of tank magnifies.
+func most_zoom() -> int:
+	return int(client.me.spec.get("zoom", 1))
 
 func _turret_basis() -> Basis:
 	return client.me.basis * Basis(Vector3.UP, client.me.turret)
@@ -345,13 +397,14 @@ func _crew_eye() -> Vector3:
 ## Move the aim mark. It cannot leave the view, so far turns wait for the turret.
 func _steer_sight(yaw: float, pitch: float) -> void:
 	var d := sight_basis.transposed() * sight_dir
-	yaw = clampf(atan2(-d.x, -d.z) + yaw, -0.5, 0.5)
-	pitch = clampf(asin(clampf(d.y, -1.0, 1.0)) + pitch, -0.36, 0.36)
+	yaw = clampf(atan2(-d.x, -d.z) + yaw, -0.5 / zoom_now, 0.5 / zoom_now)
+	pitch = clampf(asin(clampf(d.y, -1.0, 1.0)) + pitch, -0.36 / zoom_now, 0.36 / zoom_now)
 	sight_dir = sight_basis * (Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch) * Vector3.FORWARD)
 
 func _process(dt: float) -> void:
 	if not watching() or client.terrain == null:
 		return
+	_watch_speed(dt)
 	var me := client.me
 	var rig := client.rig
 	if client.living and client.round_info.phase <= Defs.BUY and sides_for != client.round_info.number:
@@ -489,7 +542,7 @@ func _show(s: TankSim, state: Dictionary, dt: float, offset: Vector3) -> void:
 		v.build(s.kind, friend)
 		v.add_child(keep)
 		keep.play()
-	v.follow(s, state, dt, offset)
+	v.follow(s, state, dt, offset, camera.global_position.distance_to(s.pos) < 350.0)
 	var e: AudioStreamPlayer3D = engines[s.id]
 	var quiet: bool = not s.alive or state.engine == Defs.BROKEN or not state.get("manned", true) or v.position.distance_to(fx.listener) > 400.0
 	if e.stream_paused != quiet:
@@ -546,9 +599,11 @@ func _camera(dt: float, target: Vector3) -> void:
 	var jolt := Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * shake * shake
 	if sighting:
 		sight_basis = sight_basis.slerp(_turret_basis(), 1.0 - exp(-dt * 18.0)).orthonormalized()
+		zoom = mini(zoom, most_zoom())
+		zoom_now = lerpf(zoom_now, zoom, 1.0 - exp(-dt * 14.0))
 		_steer_sight(0.0, 0.0)
-		camera.fov = 55
-		camera.global_transform = Transform3D(sight_basis, _crew_eye() + target - client.rig.at() + jolt * 0.12)
+		camera.fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(27.5)) / zoom_now))
+		camera.global_transform = Transform3D(sight_basis, _crew_eye() + target - client.rig.at() + jolt * 0.12 / zoom_now)
 		return
 	camera.fov = 45
 	cam_dist = lerpf(cam_dist, minf(cam_goal, 30.0) if client.living and not client.rig.inside else cam_goal, minf(1.0, dt * 6))

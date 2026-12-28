@@ -9,6 +9,7 @@ var think := 0.0
 var stuck := 0.0
 var back := 0.0
 var goal := Vector3.ZERO
+var turn_of := randi() % 2
 var calm := 0.0
 var shopped := -1
 var shots := 0
@@ -32,6 +33,11 @@ func _shop() -> void:
 		client.ask("buy", {"item": w})
 
 func _physics_process(dt: float) -> void:
+	if client.practice:                  # one decision for every new picture of the battle is enough
+		turn_of += 1
+		if turn_of % 2 == 0:
+			return
+		dt *= 2.0
 	var c := client.command
 	for k: String in ["fire", "mg", "use", "repair", "douse", "smoke", "sprint"]:
 		c[k] = false

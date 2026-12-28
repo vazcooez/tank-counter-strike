@@ -265,7 +265,7 @@ func _card(i: int) -> Button:
 	b.add_child(v)
 	v.add_child(Style.label(t.name, 21))
 	v.add_child(Style.label(t.role, 14, Color(Style.INK, 0.7)))
-	for line: Array in [["Speed", "%d km/h" % t.speed_kmh[0]], ["Armor", "%d / %d / %d mm" % [t.armor.front, t.armor.side, t.armor.rear]], ["Pierces", "%d mm at 100 m" % t.pen[0]], ["Reload", "%s s" % str(t.reload_s)], ["Sight", "%d m" % t.sight_m]]:
+	for line: Array in [["Speed", "%d km/h" % t.speed_kmh[0]], ["Armor", "%d / %d / %d mm" % [t.armor.front, t.armor.side, t.armor.rear]], ["Pierces", "%d mm at 100 m" % t.pen[0]], ["Reload", "%s s" % str(t.reload_s)], ["Sight", "%d m, zoom %dx" % [t.sight_m, t.zoom]]]:
 		var r := Style.row(v, 0)
 		r.mouse_filter = MOUSE_FILTER_IGNORE
 		var a := Style.label(line[0], 14, Color(Style.INK, 0.6))

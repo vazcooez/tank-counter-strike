@@ -3,6 +3,7 @@ extends PanelContainer
 ## Graphics, sound and keys. Used from the menu and during a battle.
 
 var settings: ConfigFile
+const RATES: Array[int] = [30, 60, 120, 0]
 var waiting := ""
 var key_buttons: Dictionary = {}
 
@@ -22,6 +23,15 @@ func _ready() -> void:
 		settings.set_value("video", "quality", i)
 		_save())
 	r.add_child(q)
+	var rate := OptionButton.new()
+	for n: int in RATES:
+		rate.add_item("%d pictures a second" % n if n else "No limit", n)
+	rate.selected = maxi(0, RATES.find(int(settings.get_value("video", "rate", 60))))
+	rate.item_selected.connect(func(i: int) -> void:
+		settings.set_value("video", "rate", RATES[i])
+		window(settings)
+		_save())
+	r.add_child(rate)
 	var full := CheckBox.new()
 	full.text = "Full screen"
 	full.button_pressed = settings.get_value("video", "full", false)
@@ -82,6 +92,7 @@ func _save() -> void:
 	settings.save("user://settings.cfg")
 
 static func window(s: ConfigFile) -> void:
+	Engine.max_fps = int(s.get_value("video", "rate", 60))
 	if DisplayServer.get_name() != "headless":
 		var want := DisplayServer.WINDOW_MODE_FULLSCREEN if s.get_value("video", "full", false) else DisplayServer.WINDOW_MODE_WINDOWED
 		if DisplayServer.window_get_mode() != want and (want == DisplayServer.WINDOW_MODE_FULLSCREEN or DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN):

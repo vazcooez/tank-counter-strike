@@ -43,12 +43,17 @@ func follow(eye: Vector3, reach: float, dt: float) -> void:
 		task = -1
 		if asked:
 			_show()
-	if blend >= 1.0:
+	since += dt
+	if blend >= 1.0 and (since > 3.0 or eye.distance_to(_spot_eye) > 0.7 or absf(reach - _spot.z) > 1.0):      # nothing new while standing still
+		since = 0.0
+		_spot_eye = eye
 		asked = [eye, reach]
 		task = WorkerThreadPool.add_task(func() -> void: result = sweep(terrain, eye, reach))
 
 var _pictures: Array[ImageTexture] = [null, null]
 var _spot := Vector4.ZERO
+var _spot_eye := Vector3.INF
+var since := 0.0
 
 func _show() -> void:
 	var rows := result.size() / WAYS

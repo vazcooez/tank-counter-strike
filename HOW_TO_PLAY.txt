@@ -38,6 +38,7 @@ Right click   turret view            F / G        fire extinguisher / smoke
 Wheel         zoom                   Tab          scoreboard
 Arrow keys or middle drag: turn the camera
 Turret view: you stand on the turret and look straight along the gun. Move the mouse to turn the turret.
+  The wheel magnifies, as far as the tank's sight allows: Kestrel 1x, Drover and Bulwark 2x, Thornback 3x.
 Y / U         chat to all / to team  Esc          menu: tank, team, settings, leave
 
 YOUR OWN SERVER

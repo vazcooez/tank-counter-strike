@@ -11,6 +11,12 @@ var sounds: Dictionary = {}
 var listener := Vector3.ZERO
 var marks: MultiMesh
 var next_mark := 0
+const MOST_BURSTS := 60
+const MOST_LIGHTS := 10
+const MOST_SOUNDS := 32
+var bursts := 0
+var lights := 0
+var voices := 0
 var flying: Array = []             # machine-gun tracers: [node, velocity, life]
 
 static func puff() -> Texture2D:
@@ -30,8 +36,13 @@ static func puff() -> Texture2D:
 		_curve.add_point(Vector2(1, 1))
 	return _puff
 
-static func _particles(amount: int, life: float, size: float, from: Color, to: Color, glow := false) -> CPUParticles3D:
-	var p := CPUParticles3D.new()
+static var _quads: Dictionary = {}     # shared by all particles of one size and kind
+static var _fades: Dictionary = {}
+
+static func _quad(size: float, glow: bool) -> QuadMesh:
+	var key := [snappedf(size, 0.01), glow]
+	if _quads.has(key):
+		return _quads[key]
 	var q := QuadMesh.new()
 	q.size = Vector2.ONE * size
 	var m := StandardMaterial3D.new()
@@ -46,17 +57,24 @@ static func _particles(amount: int, life: float, size: float, from: Color, to: C
 	if glow:
 		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	q.material = m
-	p.mesh = q
+	_quads[key] = q
+	return q
+
+static func _particles(amount: int, life: float, size: float, from: Color, to: Color, glow := false) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.mesh = _quad(size, glow)
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	p.amount = amount
 	p.lifetime = life
 	p.scale_amount_curve = _curve
 	p.angle_min = -180
 	p.angle_max = 180
-	var g := Gradient.new()
-	g.set_color(0, from)
-	g.set_color(1, to)
-	p.color_ramp = g
+	if not _fades.has([from, to]):
+		var g := Gradient.new()
+		g.set_color(0, from)
+		g.set_color(1, to)
+		_fades[[from, to]] = g
+	p.color_ramp = _fades[[from, to]]
 	p.gravity = Vector3.ZERO
 	p.local_coords = false
 	return p
@@ -93,6 +111,10 @@ static func dust_loop(width: float) -> CPUParticles3D:
 	return p
 
 func burst(at: Vector3, dir: Vector3, amount: int, life: float, size: float, speed: float, spread: float, from: Color, to: Color, glow := false, fall := 0.0) -> void:
+	# in a big battle, skip what is too far away or too much to notice
+	if bursts >= MOST_BURSTS or at.distance_to(listener) > 700.0 or (bursts > MOST_BURSTS / 2 and at.distance_to(listener) > 200.0):
+		return
+	bursts += 1
 	var p := _particles(amount, life, size, from, to, glow)
 	p.one_shot = true
 	p.explosiveness = 0.95
@@ -106,9 +128,14 @@ func burst(at: Vector3, dir: Vector3, amount: int, life: float, size: float, spe
 	add_child(p)
 	p.global_position = at
 	p.emitting = true
-	get_tree().create_timer(life + 0.4).timeout.connect(p.queue_free)
+	get_tree().create_timer(life + 0.4).timeout.connect(func() -> void:
+		bursts -= 1
+		p.queue_free())
 
 func flash(at: Vector3, energy: float, reach: float) -> void:
+	if lights >= MOST_LIGHTS or at.distance_to(listener) > 400.0:
+		return
+	lights += 1
 	var o := OmniLight3D.new()
 	o.light_color = Color(1, 0.75, 0.4)
 	o.light_energy = energy
@@ -117,7 +144,9 @@ func flash(at: Vector3, energy: float, reach: float) -> void:
 	o.global_position = at
 	var t := create_tween()
 	t.tween_property(o, "light_energy", 0.0, 0.16)
-	t.tween_callback(o.queue_free)
+	t.tween_callback(func() -> void:
+		lights -= 1
+		o.queue_free())
 
 func muzzle(at: Vector3, dir: Vector3) -> void:
 	flash(at, 7, 16)
@@ -126,11 +155,16 @@ func muzzle(at: Vector3, dir: Vector3) -> void:
 	burst(at + Vector3.DOWN * 1.4, Vector3.UP, 14, 1.3, 2.6, 5, 85, Color(0.36, 0.31, 0.24, 0.3), Color(0.38, 0.34, 0.27, 0))
 	play("shot", at, 6)
 
+static var _streaks: Dictionary = {}
+static func _streak(size: Vector3) -> BoxMesh:
+	if not _streaks.has(size):
+		_streaks[size] = BoxMesh.new()
+		_streaks[size].size = size
+	return _streaks[size]
+
 func shell(id: int, at: Vector3, vel: Vector3) -> void:
 	var m := MeshInstance3D.new()
-	var c := BoxMesh.new()
-	c.size = Vector3(0.09, 0.09, 7.0)
-	m.mesh = c
+	m.mesh = _streak(Vector3(0.09, 0.09, 7.0))
 	m.material_override = tracer_paint()
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(m)
@@ -192,6 +226,8 @@ func crater(at: Vector3, size: float) -> void:
 ## Smoke grenade: hides what is behind it for as long as the server says.
 func smoke_cloud(at: Vector3) -> void:
 	var p := _particles(90, 5.0, 12.0, Color(0.60, 0.61, 0.60, 0.6), Color(0.68, 0.69, 0.68, 0))
+	p.mesh = p.mesh.duplicate()
+	p.mesh.material = p.mesh.material.duplicate()
 	p.mesh.material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED      # lit smoke turns black against the sun
 	p.mesh.material.proximity_fade_distance = 3.0
 	p.direction = Vector3.UP
@@ -210,9 +246,7 @@ func smoke_cloud(at: Vector3) -> void:
 
 func mg(at: Vector3, dir: Vector3, far: float) -> void:
 	var m := MeshInstance3D.new()
-	var c := BoxMesh.new()
-	c.size = Vector3(0.035, 0.035, 3.0)
-	m.mesh = c
+	m.mesh = _streak(Vector3(0.035, 0.035, 3.0))
 	m.material_override = tracer_paint()
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(m)
@@ -353,8 +387,9 @@ func play_flat(what: String, loud: float) -> void:
 	p.finished.connect(p.queue_free)
 
 func play(what: String, at: Vector3, loud: float) -> void:
-	if not sounds.has(what):
+	if not sounds.has(what) or at.distance_to(listener) > 1200.0 or voices >= MOST_SOUNDS:
 		return
+	voices += 1
 	var p := AudioStreamPlayer3D.new()
 	p.stream = sounds[what]
 	p.volume_db = loud
@@ -365,4 +400,6 @@ func play(what: String, at: Vector3, loud: float) -> void:
 	p.global_position = at
 	# sound needs time to arrive
 	get_tree().create_timer(minf(at.distance_to(listener) / 340.0, 3.0) + 0.001).timeout.connect(p.play)
-	p.finished.connect(p.queue_free)
+	p.finished.connect(func() -> void:
+		voices -= 1
+		p.queue_free())

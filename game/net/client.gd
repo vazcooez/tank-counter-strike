@@ -33,7 +33,9 @@ var allowed: Array = []
 var player_name := "Player"
 var want_team := 0                  # 2 = watch only
 var want_kind := 1
-var practice := false             # a computer player that fills a hosted game
+## A computer player that fills a hosted game. Up to 39 share one process, so they take the server's
+## word for everything: no prediction and no smoothing, which only a person watching would notice.
+var practice := false
 var key := ""
 var password := ""
 var rig := Rig.new()
@@ -213,6 +215,13 @@ func on_snapshot(b: PackedByteArray) -> void:
 			walkers.erase(id)
 
 func _frame(r: Variant, s: Dictionary) -> void:
+	if practice:
+		r.seen_tick = server_tick
+		var body: Variant = r.man if r is Walker else r.sim
+		body.pos = Vector3(s.x, terrain.height(s.x, s.z), s.z)
+		if r is Remote:
+			r.sim.alive = s.alive
+		return
 	var jump: bool = not r.frames.is_empty() and Vector2(r.frames[-1][1].x - s.x, r.frames[-1][1].z - s.z).length() > 15.0
 	if server_tick - r.seen_tick > 15 or jump:
 		r.frames.clear()
@@ -224,6 +233,9 @@ func _frame(r: Variant, s: Dictionary) -> void:
 func _correct(acked: int, state: Array, was: bool) -> void:
 	var before := rig.at()
 	var before_inside := rig.inside
+	if practice:
+		rig.restore(state, terrain)
+		return
 	while not pending.is_empty() and pending[0].seq <= acked:
 		pending.pop_front()
 	rig.restore(state, terrain)
@@ -249,19 +261,26 @@ func _physics_process(_dt: float) -> void:
 	i.seq = seq
 	Wire.quantize(i)
 	pending.append(i)
-	if pending.size() > 60:
+	if pending.size() > (3 if practice else 60):
 		pending.pop_front()
+	if practice:
+		if seq % 2 == 0:                    # two steps in one message
+			_send_input()
+		return
 	var did := rig.step(i, Defs.TICK, terrain, _others())
 	if did & Rig.FIRED:
 		happened.emit("my_shot", {})
 	if did & Rig.MG:
 		happened.emit("my_mg", {})
-	if peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
-		net.input.rpc_id(1, Wire.pack_inputs(pending.slice(-3)))
+	_send_input()
 	error *= 0.8
 
+func _send_input() -> void:
+	if peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		net.input.rpc_id(1, Wire.pack_inputs(pending.slice(-3)))
+
 func _process(dt: float) -> void:
-	if terrain == null:
+	if terrain == null or practice:
 		return
 	view_tick += dt * 30.0
 	var goal := server_tick - DELAY_TICKS

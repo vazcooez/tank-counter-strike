@@ -76,7 +76,7 @@ var _bots: Array = []
 var _map: Terrain
 
 func _add_bot(n: int) -> void:
-	Engine.max_fps = 60
+	Engine.max_fps = 30 if options.has("practice") else 60
 	var holder := Node.new()
 	holder.name = "Bot%d" % n
 	add_child(holder)
