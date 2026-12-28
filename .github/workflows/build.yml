@@ -65,7 +65,8 @@ jobs:
           name: packages
       - name: Run a server and eight test players from the Windows package
         run: |
-          unzip -q TankCounterStrike-Windows.zip -d game && cd game
+          7z x -ogame TankCounterStrike-Windows.zip > /dev/null
+          cd game
           ./TankCounterStrike.console.exe --headless -- --server --map quarry --quit-after 40 > server.log 2>&1 &
           sleep 6
           ./TankCounterStrike.console.exe --headless -- --bots 8 --map quarry --connect 127.0.0.1 --quit-after 20 > bots.log 2>&1 || true

@@ -285,7 +285,7 @@ func _camera(dt: float, target: Vector3, alive: bool) -> void:
 	var m := (get_viewport().get_mouse_position() / view * 2.0 - Vector2.ONE).clamp(-Vector2.ONE, Vector2.ONE)
 	if bot or turning:
 		m = Vector2.ZERO
-	var want := Basis(Vector3.UP, cam_yaw) * Vector3(m.x, 0, m.y) * cam_dist * 0.55 if alive else Vector3.ZERO
+	var want := Basis(Vector3.UP, cam_yaw) * Vector3(m.x, 0, m.y) * cam_dist * 0.42 if alive else Vector3.ZERO
 	lean = lean.lerp(want, minf(1.0, dt * 4))
 	cam_focus = target
 	var look := target + lean

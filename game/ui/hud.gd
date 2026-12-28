@@ -274,9 +274,9 @@ func _score(c: GameClient) -> void:
 	var x := size.x * 0.5
 	draw_rect(Rect2(x - 190, 10, 380, 38), PANEL)
 	_mark(Vector2(x - 170, 29), 0, 5, RED)
-	_text(Vector2(x - 154, 35), "Red  %d players" % n[0], 15, RED)
+	_text(Vector2(x - 154, 35), "Red  %d in play" % n[0], 15, RED)
 	_mark(Vector2(x + 170, 29), 1, 5, BLUE)
-	_text(Vector2(x, 35), "Blue  %d players" % n[1], 15, BLUE, HORIZONTAL_ALIGNMENT_RIGHT, 156)
+	_text(Vector2(x, 35), "Blue  %d in play" % n[1], 15, BLUE, HORIZONTAL_ALIGNMENT_RIGHT, 156)
 	_text(Vector2(x - 60, 37), "%d : %d" % k, 21, INK, HORIZONTAL_ALIGNMENT_CENTER, 120)
 
 func _scoreboard(c: GameClient) -> void:
