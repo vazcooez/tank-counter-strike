@@ -582,7 +582,11 @@ func _scoreboard(c: GameClient) -> void:
 	var w := 1240.0
 	var o := Vector2(size.x * 0.5 - w * 0.5, 84)
 	var info := c.round_info
-	draw_rect(Rect2(o, Vector2(w, 640)), Color(0.05, 0.06, 0.045, 0.93))
+	var rows := [0, 0, 0]
+	for r: Dictionary in c.roster.values():
+		rows[r.team if r.active else 2] += 1
+	var tall := 104.0 + clampi(maxi(rows[0], rows[1]), 4, 20) * 24 + (32 if rows[2] else 0)
+	draw_rect(Rect2(o, Vector2(w, tall)), Color(0.05, 0.06, 0.045, 0.93))
 	var title := "%s   %s" % [c.server_name, c.terrain.info.name]
 	if info.phase == Defs.MATCH_END:
 		title = "Draw" if info.wins[0] == info.wins[1] else "%s wins the match" % Defs.TEAMS[0 if info.wins[0] > info.wins[1] else 1]
@@ -609,4 +613,4 @@ func _scoreboard(c: GameClient) -> void:
 				_text(Vector2(x + heads[k][1], y), str(cells[k]), 14, col)
 	var rest := c.roster.values().filter(func(r: Dictionary) -> bool: return not r.active).map(func(r: Dictionary) -> String: return "%s (%s)" % [r.name, "watching" if r.team == 2 else "queue %d" % r.line])
 	if rest:
-		_text(o + Vector2(20, 622), ", ".join(rest).left(170), 14, Color(INK, 0.7))
+		_text(o + Vector2(20, tall - 14), ", ".join(rest).left(170), 14, Color(INK, 0.7))

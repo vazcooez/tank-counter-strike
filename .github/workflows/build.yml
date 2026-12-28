@@ -32,6 +32,7 @@ jobs:
           ! grep -E "SCRIPT ERROR|FAIL" run_tests.log round_tests.log
           grep -q ", 0 failed" run_tests.log && grep -q ", 0 failed" round_tests.log
       - run: game/tests/net_check.sh 40 farmland 50
+      - run: game/tests/rejoin_check.sh
       - run: LAG="150 2" game/tests/net_check.sh 10 ruined_town 40
   build:
     runs-on: ubuntu-24.04

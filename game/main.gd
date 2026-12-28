@@ -95,6 +95,9 @@ func _add_bot(n: int) -> void:
 	bot.client = c
 	holder.add_child(bot)
 	_bots.append(bot)
+	if options.has("key"):
+		c.key = options.key + str(n)
+	c.password = options.get("password", c.password)
 	c.practice = options.has("practice")
 	c.ended.connect(func(why: String) -> void:
 		print("%s: %s" % [c.player_name, why])

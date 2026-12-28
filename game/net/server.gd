@@ -178,8 +178,10 @@ func on_hello(id: int, protocol: int, info: Dictionary) -> void:
 	p.next_team = p.team
 	p.kind = _allowed(_whole(info.get("kind"), 1))
 	p.money = config.starting_money
+	var back := false
 	if away.has(p.key) and away[p.key].until > Time.get_ticks_msec():
 		var kept: Dictionary = away[p.key]
+		back = true
 		p.team = kept.team
 		p.next_team = kept.team
 		p.money = kept.money
@@ -197,8 +199,8 @@ func on_hello(id: int, protocol: int, info: Dictionary) -> void:
 	_send_roster()
 	_send_round(p)
 	_send_own(p)
-	_say_all("%s joined." % p.name)
-	print("%s joined %s in a %s" % [p.name, "to watch" if p.spectator else Defs.TEAMS[p.team], Defs.tank(p.kind).name])
+	_say_all("%s %s." % [p.name, "is back" if back else "joined"])
+	print("%s %s %s in a %s, money %d" % [p.name, "rejoined" if back else "joined", "to watch" if p.spectator else Defs.TEAMS[p.team], Defs.tank(p.kind).name, p.money])
 
 func _welcome(p: Player) -> Dictionary:
 	return {"id": p.id, "map": terrain.slug, "server": config.name, "sight": config.sight_multiplier, "tanks": config.names("tanks"), "buy": config.buy_seconds}
@@ -463,6 +465,8 @@ func _pay(p: Player, amount: int, why: String) -> void:
 	roster_dirty = true
 
 func _refundable(p: Player) -> int:
+	if phase != Defs.BUY:
+		return 0
 	var sum := 0
 	for item: String in p.bought:
 		sum += int(Defs.items()[item].price)
