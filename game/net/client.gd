@@ -256,7 +256,8 @@ func _physics_process(_dt: float) -> void:
 		happened.emit("my_shot", {})
 	if did & Rig.MG:
 		happened.emit("my_mg", {})
-	net.input.rpc_id(1, Wire.pack_inputs(pending.slice(-3)))
+	if peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		net.input.rpc_id(1, Wire.pack_inputs(pending.slice(-3)))
 	error *= 0.8
 
 func _process(dt: float) -> void:
