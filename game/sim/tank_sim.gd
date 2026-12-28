@@ -41,6 +41,10 @@ func fit() -> void:
 	if items.has("front_plates"):
 		spec.armor.front += 25
 		spec.speed_kmh = [spec.speed_kmh[0] * 0.95, spec.speed_kmh[1] * 0.95]
+	if items.has("track_links"):
+		spec.armor.front += 10
+	if items.has("sandbags"):
+		spec.speed_kmh = [spec.speed_kmh[0] * 0.97, spec.speed_kmh[1] * 0.97]
 	if items.has("side_skirts"):
 		spec.armor.side += 15
 	if items.has("long_gun"):
@@ -51,6 +55,19 @@ func fit() -> void:
 		spec.power_kw *= 1.15
 	if items.has("optics"):
 		spec.sight_m *= 1.15
+
+## The equipment others can see, as bits in the order of Defs.GEAR.
+func gear() -> int:
+	var bits := 0
+	for i in Defs.GEAR.size():
+		if items.has(Defs.GEAR[i]):
+			bits |= 1 << i
+	return bits
+
+## Share of top speed left on this ground. Wide tracks sink in less.
+func ground_speed(g: int) -> float:
+	var v := Defs.GROUND_SPEED[g]
+	return lerpf(v, 1.0, 0.35) if g in [Defs.MUD, Defs.SAND, Defs.SNOW] and items.has("wide_tracks") else v
 
 func room_for_shells() -> int:
 	return int(spec.max_shells) - shells[0] - shells[1] - shells[2]
@@ -121,7 +138,7 @@ func step(input: Dictionary, dt: float, terrain: Terrain, others: Array) -> bool
 	_aim(input.aim, dt)
 	if input.shell != shell_type and shells[input.shell] > 0:
 		shell_type = input.shell
-		reload = maxf(reload, reload_time() * 0.6)
+		reload = maxf(reload, reload_time() * (0.3 if items.has("ready_rack") else 0.6))
 	reload = maxf(0.0, reload - dt)
 	if input.fire and reload <= 0.0 and shells[shell_type] > 0 and part(Defs.GUN) != Defs.BROKEN:
 		fired_type = shell_type
@@ -140,10 +157,10 @@ func reload_time() -> float:
 
 func _drive(throttle: float, steer: float, dt: float, terrain: Terrain, others: Array) -> void:
 	var g := terrain.ground_at(pos.x, pos.z)
-	var top: float = spec.speed_kmh[0 if throttle >= 0.0 else 1] / 3.6 * Defs.GROUND_SPEED[g]
+	var top: float = spec.speed_kmh[0 if throttle >= 0.0 else 1] / 3.6 * ground_speed(g)
 	var width: float = spec.hull[0] * 0.85
 	var fast: float = clampf(absf(speed()) / maxf(spec.speed_kmh[0] / 3.6, 0.1), 0.0, 1.0)
-	var turn := deg_to_rad(spec.pivot_dps) * lerpf(1.0, 0.55, fast) * lerpf(0.55, 1.0, Defs.GROUND_SPEED[g]) * width * 0.5
+	var turn := deg_to_rad(spec.pivot_dps) * lerpf(1.0, 0.55, fast) * lerpf(0.55, 1.0, ground_speed(g)) * width * 0.5
 	var steer_dir := -steer if throttle < -0.01 else steer   # like a car: S + D backs the tail to the right
 	var want_l := throttle * top + steer_dir * turn
 	var want_r := throttle * top - steer_dir * turn
@@ -284,6 +301,8 @@ func _aim(point: Vector3, dt: float) -> void:
 	var want_yaw := atan2(-local.x, -local.z)
 	var ring := part(Defs.RING)
 	var rate: float = deg_to_rad(spec.turret_dps) * [1.0, 0.5, 0.0][ring] * dt
+	if items.has("power_traverse") and part(Defs.ENGINE) != Defs.BROKEN:
+		rate *= 1.35
 	var limit := deg_to_rad(spec.traverse_deg)
 	if limit < PI:
 		turret = move_toward(turret, clampf(want_yaw, -limit, limit), rate)

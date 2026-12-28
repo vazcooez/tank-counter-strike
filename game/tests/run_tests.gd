@@ -137,6 +137,7 @@ func _init() -> void:
 				ok = ok and s._blocked_points(s.pos, s.yaw, m) == 0
 		check(ok, "%s: all 40 spawn places are clear" % slug)
 	dark_ground()
+	equipment(t)
 	print("%d checks, %d failed" % [count, failed])
 	quit(1 if failed else 0)
 
@@ -170,3 +171,52 @@ func dark_ground() -> void:
 				hidden += int(not real)
 				same += int(real == (seen[row * SightMap.WAYS + w] > 0))
 		check(same >= 1960, "%s: dark ground matches the server's sight rule in %.1f%% of 2000 spots, %d hidden (%d ms each)" % [slug, same / 20.0, hidden, (Time.get_ticks_msec() - t0) / 5])
+
+## Every piece of equipment must do what the shop says.
+func equipment(t: Terrain) -> void:
+	print("Equipment")
+	var with := func(kind: int, items: Array) -> TankSim:
+		var s := make(kind, t)
+		for i: String in items:
+			s.items[i] = true
+		s.setup(kind)
+		return s
+	var s: TankSim = with.call(1, ["track_links", "sandbags"])
+	check(s.spec.armor.front == 100 and absf(s.spec.speed_kmh[0] - 45 * 0.97) < 0.01, "Track links add 10 mm in front, sandbags cost 3% speed")
+	for c: Array in [["wet_stowage", Defs.AMMO], ["fuel_seal", Defs.FUEL]]:
+		check(is_equal_approx(Ballistics.soften(with.call(1, [c[0]]), c[1]), 1.0 / 1.5) and Ballistics.soften(with.call(1, []), c[1]) == 1.0, "%s protects its part" % c[0])
+	var hurt := []
+	for k in 2:
+		var dice := RandomNumberGenerator.new()
+		dice.seed = 9
+		var out := {}
+		Ballistics._blast(with.call(1, ["sandbags"] if k else []), Vector3(-1.5, 0.5, 0), 1.9, out, dice)
+		hurt.append(out[Defs.TRACK_L])
+	check(is_equal_approx(hurt[1], hurt[0] * 0.6), "Sandbags take 40% off high-explosive")
+	var turned := []
+	for c: Array in [[[], 100.0], [["power_traverse"], 100.0], [["power_traverse"], 0.0]]:
+		s = with.call(1, c[0])
+		s.hp[Defs.ENGINE] = c[1]
+		for _k in 30:
+			s.step(input(0, 0, s.pos + s.basis * Vector3(-300, 1, 1)), Defs.TICK, t, [])
+		turned.append(s.turret)
+	check(is_equal_approx(turned[1], turned[0] * 1.35) and is_equal_approx(turned[2], turned[0]), "The powered turret turns 35% faster, but not with a broken engine")
+	s = with.call(1, ["wide_tracks"])
+	check(s.ground_speed(Defs.MUD) > 0.6 and s.ground_speed(Defs.ROAD) == 1.0 and s.ground_speed(Defs.ICE) == Defs.GROUND_SPEED[Defs.ICE], "Wide tracks help in mud, not on roads or ice")
+	var waits := []
+	for items: Array in [[], ["ready_rack"]]:
+		s = with.call(1, items)
+		s.shells = PackedInt32Array([5, 5, 0])
+		var i := input(0, 0, s.pos + Vector3(0, 1, -100))
+		i.shell = Defs.HE
+		s.step(i, Defs.TICK, t, [])
+		waits.append(s.reload + Defs.TICK)
+	check(is_equal_approx(waits[1], waits[0] * 0.5), "A ready rack halves the change of shell type")
+	var rig := Rig.new()
+	rig.tank = with.call(1, ["binoculars"])
+	rig.inside = false
+	check(is_equal_approx(rig.sight(), Defs.FOOT_SIGHT * 1.6), "Binoculars help on foot")
+	rig.tank = with.call(1, ["camo", "wide_tracks"])
+	var b := PackedByteArray()
+	Wire.pack_other(b, rig, false, 1000.0, rig.tank.gear() | Defs.GEAR_SMOKE)
+	check(b.size() == Wire.OTHER_SIZE and Wire.unpack_other(b, 0, 1000.0).gear == (1 << 4 | 1 << 6 | 1 << 9), "Others see what is fitted outside")

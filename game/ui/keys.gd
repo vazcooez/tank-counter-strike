@@ -3,7 +3,7 @@ class_name Keys
 
 const LIST := [
 	["forward", "Drive or walk forward", KEY_W], ["back", "Drive or walk back", KEY_S], ["left", "Turn or walk left", KEY_A], ["right", "Turn or walk right", KEY_D],
-	["fire", "Fire main gun", -MOUSE_BUTTON_LEFT], ["mg", "Fire machine gun", KEY_SPACE], ["sight", "Gun-sight view", -MOUSE_BUTTON_RIGHT],
+	["fire", "Fire main gun", -MOUSE_BUTTON_LEFT], ["mg", "Fire machine gun", KEY_SPACE], ["sight", "View from the turret", -MOUSE_BUTTON_RIGHT],
 	["shell1", "Armor-piercing shells", KEY_1], ["shell2", "High-explosive shells", KEY_2], ["shell3", "Tungsten shells", KEY_3],
 	["use", "Leave or enter the tank (hold)", KEY_E], ["repair", "Repair on foot (hold)", KEY_R],
 	["sprint", "Sprint on foot", KEY_SHIFT], ["crouch", "Crouch on foot", KEY_C], ["prone", "Lie down on foot", KEY_Z],

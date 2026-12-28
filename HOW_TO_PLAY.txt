@@ -14,7 +14,8 @@ Playing alone? Choose some practice players before you host.
 
 A MATCH
 - Destroy or knock out the whole enemy team to win the round. If you are out, you wait for the next one.
-- Before each round you can spend money on armor, power, shells, vision and field items.
+- Before each round you can spend money on armor, power, ammunition, vision and field items.
+  Most outside equipment, such as sandbags, side skirts or a camouflage net, can be seen on the tank.
 - You start with a few armor-piercing shells. More shells must be bought. Fuel never runs out.
 - There is no health bar: each hit breaks a part. Shoot tracks to stop a tank, the gun to silence it,
   the engine to pin it, and the ammunition to destroy it.
@@ -30,10 +31,11 @@ W A S D       drive or walk          E (hold)     leave or enter the tank
 Mouse         aim                    R (hold)     repair, on foot
 Left click    main gun               Shift        sprint, on foot
 Space         machine gun            C / Z        crouch / lie down, on foot
-Right click   gun sight              F / G        fire extinguisher / smoke
+Right click   turret view            F / G        fire extinguisher / smoke
 1 2 3         shell type             B            shop
 Wheel         zoom                   Tab          scoreboard
 Arrow keys or middle drag: turn the camera
+Turret view: you stand on the turret and look straight along the gun. Move the mouse to turn the turret.
 Y / U         chat to all / to team  Esc          menu: tank, team, settings, leave
 
 YOUR OWN SERVER

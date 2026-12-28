@@ -22,6 +22,8 @@ var smoke: CPUParticles3D
 var fire: CPUParticles3D
 var dust: CPUParticles3D
 var wrecked := false
+var gear := 0                      # equipment on the outside, bits of Defs.GEAR
+var fitted: Array[Node] = []
 
 ## Friends are painted bright and enemies dark, on every player's own screen.
 const BRIGHT := [[Color(0.80, 0.73, 0.52), Color(0.60, 0.58, 0.38)], [Color(0.78, 0.72, 0.54), Color(0.62, 0.50, 0.33)], [Color(0.80, 0.76, 0.62), Color(0.58, 0.58, 0.44)], [Color(0.82, 0.72, 0.48), Color(0.62, 0.48, 0.30)]]
@@ -38,11 +40,14 @@ func build(tank_kind: int, is_friend: bool) -> void:
 	loose.clear()
 	wheels = [[], []]
 	wrecked = false
+	gear = 0
+	fitted.clear()
 	paint = ShaderMaterial.new()
 	paint.shader = load("res://shaders/tank.gdshader")
 	var tones: Array = (BRIGHT if friend else DARK)[kind]
 	paint.set_shader_parameter("paint", tones[0])
 	paint.set_shader_parameter("camo", tones[1])
+	paint.set_shader_parameter("dirt", 1.0 if friend else 0.35)      # pale mud would hide the dark paint
 	var w: float = spec.hull[0]
 	var h: float = spec.hull[1]
 	var l: float = spec.hull[2]
@@ -166,11 +171,15 @@ func follow(s: TankSim, state: Dictionary, dt: float, offset := Vector3.ZERO) ->
 	position = s.pos + offset
 	basis = s.basis
 	if not s.alive:
+		if state.get("gear", gear) != gear:
+			_fit(state.gear)
 		if not wrecked:
 			_wreck()
 		return
 	if wrecked:
 		build(kind, friend)
+	if state.get("gear", 0) != gear:
+		_fit(state.gear)
 	turret_node.rotation.y = s.turret
 	gun_node.rotation.x = s.gun if state.gun_state != Defs.BROKEN else -0.16
 	recoil = move_toward(recoil, 0.0, dt * 0.9)
@@ -222,6 +231,138 @@ func set_fade(f: float) -> void:
 	fade = f
 	for n in find_children("*", "GeometryInstance3D", true, false):
 		n.transparency = 1.0 - f
+
+# --- equipment --------------------------------------------------------------------
+
+func _has(id: String) -> bool:
+	return gear >> Defs.GEAR.find(id) & 1 == 1
+
+## Equipment keeps to the team's tone, so a bright tank stays bright and a dark one dark.
+func _tone(c: Color, rough := 0.9) -> StandardMaterial3D:
+	return _plain(c if friend else Color(c.r * 0.22, c.g * 0.22, c.b * 0.24), rough)
+
+## Show what the crew has bolted, hung and tied to the outside.
+func _fit(bits: int) -> void:
+	gear = bits
+	for n in fitted:
+		n.queue_free()
+	fitted.clear()
+	var w: float = spec.hull[0]
+	var h: float = spec.hull[1]
+	var l: float = spec.hull[2]
+	var hz := l * 0.5
+	var tw: float = spec.turret[0]
+	var th: float = spec.turret[1]
+	var tl: float = spec.turret[2]
+	var on_hull := Node3D.new()
+	body.add_child(on_hull)
+	var on_turret := Node3D.new()
+	if spec.traverse_deg < 90:
+		on_turret.position = turret_node.position
+		body.add_child(on_turret)
+	else:
+		turret_node.add_child(on_turret)
+	var on_gun := Node3D.new()
+	gun_node.add_child(on_gun)
+	fitted = [on_hull, on_turret, on_gun]
+	var iron := _tone(Color(0.30, 0.27, 0.23), 0.7)
+	for b in bands:
+		b.scale.x = 1.3 if _has("wide_tracks") else 1.0
+	if _has("side_skirts"):
+		for s: float in [-1.0, 1.0]:
+			for k in 4:
+				var z := (k - 1.5) * l * 0.205
+				_box(on_hull, Vector3(s * (w * 0.5 + 0.09), 0.45 + h * 0.36, z), Vector3(0.03, h * 0.62, l * 0.197), paint, Vector3(0, 0, s * 0.03))
+				_box(on_hull, Vector3(s * (w * 0.5 + 0.05), 0.45 + h * 0.66, z), Vector3(0.1, 0.05, 0.1), iron)
+	# the sloped front plate of the hull, from its edge up to the roof
+	var low := Vector3(0, 0.45 + h * 0.36, -hz * 0.97)
+	var high := Vector3(0, 0.45 + h, -hz * 0.60)
+	var up := (high - low).normalized()
+	var out := Vector3(0, -up.z, up.y) * -1.0
+	var tilt := Vector3(-atan2(up.y, up.z), 0, 0)
+	var long := low.distance_to(high)
+	var lift := 0.0
+	if _has("front_plates"):
+		for s: float in [-1.0, 1.0]:
+			_box(on_hull, (low + high) * 0.5 + out * 0.04 + Vector3(s * w * 0.155, 0, 0), Vector3(w * 0.30, 0.07, long * 0.9), paint, tilt)
+			for e: float in [-0.35, 0.35]:
+				_cylinder(on_hull, (low + high) * 0.5 + out * 0.08 + up * long * e + Vector3(s * w * 0.155, 0, 0), 0.035, 0.03, iron, tilt)
+		lift = 0.08
+	if _has("track_links"):
+		for k in 7:
+			var at := low.lerp(high, 0.2) + out * (lift + 0.05) + Vector3((k - 3) * w * 0.088, 0, 0)
+			_box(on_hull, at, Vector3(w * 0.08, 0.07, long * 0.3), iron, tilt)
+			_box(on_hull, at + out * 0.05, Vector3(w * 0.03, 0.08, long * 0.08), iron, tilt)
+	if _has("sandbags"):
+		var sack := CapsuleMesh.new()
+		sack.radius = 0.12
+		sack.height = 0.52
+		var cloth := _tone(Color(0.60, 0.52, 0.36))
+		for row in 3:
+			for k in 5 - row % 2:
+				var at := low.lerp(high, 0.5 + row * 0.2) + out * (lift + 0.07)
+				var bag := _add(on_hull, sack, cloth, at + Vector3((k - (4 - row % 2) * 0.5) * w * 0.135, 0, 0), Vector3(0, sin(k * 2.3 + row) * 0.12, PI / 2))
+				bag.scale.x = 0.8
+		for k in 3:                               # and along the turret's front corners
+			for s: float in [-1.0, 1.0]:
+				_add(on_turret, sack, cloth, Vector3(s * tw * 0.5, -th * 0.32 + k * 0.17, -tl * 0.02 + 0.05 * (k % 2)), Vector3(PI / 2, 0, 0))
+	if _has("flash_hider"):
+		var cone := CylinderMesh.new()
+		cone.top_radius = spec.barrel[1] * 1.2
+		cone.bottom_radius = spec.barrel[1] * 2.6
+		cone.height = 0.5
+		cone.cap_bottom = false
+		var m := _tone(Color(0.22, 0.20, 0.18), 0.6)
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_add(on_gun, cone, m, Vector3(0, 0, -tl * 0.5 - spec.barrel[0] - 0.2), Vector3(PI / 2, 0, 0))
+	if _has("periscope"):
+		var at := Vector3(-tw * 0.18, th * 0.5 + 0.22, tl * 0.12)
+		_cylinder(on_turret, at + Vector3(0, 0.12, 0), 0.07, 0.3, iron)
+		_box(on_turret, at + Vector3(0, 0.32, 0), Vector3(0.34, 0.17, 0.2), paint)
+		for s: float in [-1.0, 1.0]:
+			_box(on_turret, at + Vector3(s * 0.08, 0.32, -0.105), Vector3(0.11, 0.1, 0.02), _plain(Color(0.08, 0.2, 0.28), 0.05))
+	if gear & Defs.GEAR_SMOKE:
+		for s: float in [-1.0, 1.0]:
+			for k in 3:
+				_cylinder(on_turret, Vector3(s * (tw * 0.42 + k * 0.05), th * 0.1, -tl * 0.30 + k * 0.17), 0.055, 0.32, iron, Vector3(-0.9, -s * (0.25 + k * 0.2), 0))
+	if _has("camo"):
+		_net(on_turret, on_hull, tw, th, tl, w, hz)
+	for n in fitted:
+		for g in n.find_children("*", "GeometryInstance3D", true, false):
+			g.transparency = 1.0 - fade
+
+## Strips of cloth tied over the turret and the rear deck.
+func _net(on_turret: Node3D, on_hull: Node3D, tw: float, th: float, tl: float, w: float, hz: float) -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 3
+	var tones := [Color(0.42, 0.45, 0.20), Color(0.55, 0.49, 0.28), Color(0.33, 0.36, 0.17)]
+	for place in 2:
+		for t in 3:
+			var st := SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			for k in 110:
+				var at: Vector3
+				var u := r.randf_range(-1.0, 1.0)
+				var v := r.randf_range(-1.0, 1.0)
+				if place == 1:
+					at = Vector3(u * w * 0.44, 0.45 + spec.hull[1] + 0.05, hz * (0.62 + v * 0.2))
+				elif k % 3 == 0:
+					at = Vector3(u * tw * 0.40, th * 0.5 + 0.03, v * tl * 0.42)
+				else:                             # hanging down the sides
+					var fall := r.randf()
+					at = Vector3(signf(u) * tw * lerpf(0.42, 0.53, fall), th * (0.5 - fall * 0.75), v * tl * 0.32)
+				var turn := Basis.from_euler(Vector3(r.randf_range(-0.5, 0.5), r.randf() * TAU, r.randf_range(-0.5, 0.5)))
+				if place == 0 and k % 3 != 0:
+					turn = Basis(Vector3.BACK, PI / 2) * turn
+				var a := r.randf_range(0.09, 0.19)
+				var b := r.randf_range(0.03, 0.06)
+				var q := [Vector3(-a, 0, 0), Vector3(0, 0.03, -b), Vector3(a, 0, 0), Vector3(0, 0.03, b)]
+				for i: int in [0, 1, 2, 0, 2, 3]:
+					st.set_normal(Vector3.UP)
+					st.add_vertex(at + turn * q[i])
+			var m := _tone(tones[t])
+			m.cull_mode = BaseMaterial3D.CULL_DISABLED
+			_add(on_turret if place == 0 else on_hull, st.commit(), m)
 
 # --- mesh helpers -------------------------------------------------------------
 

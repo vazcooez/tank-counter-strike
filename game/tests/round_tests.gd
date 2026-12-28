@@ -280,6 +280,35 @@ func _init() -> void:
 	s._hurt(sh, p(2).tank, {Defs.AMMO: 200.0})
 	check(not p(2).tank.alive and p(1).money == had + 300, "With friendly fire on, destroying a teammate costs $600")
 
+	print("Equipment")
+	server(1, 1)
+	to_round()
+	p(1).rig.driver.health = 40.0
+	run(2.0)
+	check(p(1).rig.driver.health == 40.0, "A hurt driver does not recover without a first-aid kit")
+	p(1).tank.items["first_aid"] = true
+	run(2.0)
+	check(absf(p(1).rig.driver.health - 50.0) < 0.5, "With the kit, 5 health a second come back in the tank")
+	s._fire(p(1))
+	p(2).tank.items["flash_hider"] = true
+	s._fire(p(2))
+	check(p(2).revealed == p(1).revealed * 0.5, "A flash hider halves the time a shot gives you away")
+	s.shells.clear()
+	var took := []
+	for k in 2:
+		if k:
+			p(1).tank.items["track_links"] = true
+		p(1).tank.hp[Defs.TRACK_L] = 0.0
+		p(1).rig.inside = false
+		var place := p(1).tank.part_place(Defs.TRACK_L)
+		p(1).rig.driver.pos = place + p(1).tank.basis.x * -0.9
+		var steps := 0
+		while p(1).tank.hp[Defs.TRACK_L] == 0.0 and steps < 1000:
+			s._repair(p(1), true)
+			steps += 1
+		took.append(steps)
+	check(took[0] < 1000 and absf(took[0] / float(took[1]) - 1.4) < 0.02, "Spare links repair a track 40%% faster (%d and %d steps)" % took)
+
 	print("Sight")
 	server(2, 2)
 	to_round()

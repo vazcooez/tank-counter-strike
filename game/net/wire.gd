@@ -63,12 +63,12 @@ static func unpack_self(b: PackedByteArray) -> Array:
 	var work := [] if b[o + 10] == 255 else [b[o + 8] | b[o + 9] << 8, b[o + 10], b[o + 11] / 255.0]
 	return [[tank, Vector3(f[11], f[12], f[13]), f[14], b[o + 6], f[15], b[o + 7] & 1 == 1, b[o + 7] >> 1 & 1 == 1, f[16], b[o + 7] >> 2 & 1 == 1], work]
 
-const OTHER_SIZE := 14
+const OTHER_SIZE := 16
 
 static func angle(a: float) -> int:
 	return roundi(wrapf(a, 0, TAU) / TAU * 65535.0)
 
-static func pack_other(b: PackedByteArray, r: Rig, mg: bool, size: float) -> void:
+static func pack_other(b: PackedByteArray, r: Rig, mg: bool, size: float, gear := 0) -> void:
 	var s := r.tank
 	var o := b.size()
 	b.resize(o + OTHER_SIZE)
@@ -82,13 +82,14 @@ static func pack_other(b: PackedByteArray, r: Rig, mg: bool, size: float) -> voi
 	# what others can see from outside
 	b.encode_u16(o + 12, s.part(Defs.TRACK_L) | s.part(Defs.TRACK_R) << 2 | s.part(Defs.GUN) << 4 | s.part(Defs.ENGINE) << 6 | int(s.fire_time >= 0.0) << 8 | int(s.alive) << 9
 		| int(r.inside and r.driver.alive) << 10 | int(mg) << 11 | int(s.part(Defs.FUEL) != Defs.OK) << 12)
+	b.encode_u16(o + 14, gear)
 
 static func unpack_other(b: PackedByteArray, o: int, size: float) -> Dictionary:
 	var f := b.decode_u16(o + 12)
 	return {"id": b.decode_u16(o), "x": b.decode_u16(o + 2) / 65535.0 * size, "z": b.decode_u16(o + 4) / 65535.0 * size, "yaw": b.decode_u16(o + 6) / 65535.0 * TAU,
 		"turret": b.decode_u16(o + 8) / 65535.0 * TAU, "gun": deg_to_rad(b.decode_s8(o + 10)), "speed": b.decode_s8(o + 11) / 5.0,
 		"track_l": f & 3, "track_r": f >> 2 & 3, "gun_state": f >> 4 & 3, "engine": f >> 6 & 3, "burning": f >> 8 & 1 == 1, "alive": f >> 9 & 1 == 1,
-		"manned": f >> 10 & 1 == 1, "mg": f >> 11 & 1 == 1, "leak": f >> 12 & 1 == 1}
+		"manned": f >> 10 & 1 == 1, "mg": f >> 11 & 1 == 1, "leak": f >> 12 & 1 == 1, "gear": b.decode_u16(o + 14)}
 
 const MAN_SIZE := 8
 

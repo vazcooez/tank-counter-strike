@@ -26,9 +26,9 @@ func _ready() -> void:
 
 func _shop() -> void:
 	shopped = client.round_info.number
-	var wish := ["he5", "tungsten5", "toolkit", "smoke", "extinguisher", "front_plates", "side_skirts", "strong_tracks", "long_gun", "loader", "tuning", "optics", "periscope", "camo"]
+	var wish := ["he5", "tungsten5", "toolkit", "smoke", "extinguisher", "front_plates", "side_skirts", "strong_tracks", "long_gun", "loader", "tuning", "optics", "periscope", "camo", "track_links", "sandbags", "power_traverse", "wide_tracks", "ready_rack", "wet_stowage", "flash_hider", "binoculars", "fuel_seal", "first_aid"]
 	wish.shuffle()
-	for w in wish.slice(0, 5):
+	for w in wish.slice(0, 7):
 		client.ask("buy", {"item": w})
 
 func _physics_process(dt: float) -> void:

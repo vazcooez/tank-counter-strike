@@ -28,7 +28,7 @@ func eye() -> Vector3:
 	return tank.eye() if inside else driver.eye()
 
 func sight() -> float:
-	return tank.sight() if inside else driver.sight()
+	return tank.sight() if inside else driver.sight() * (1.6 if tank.items.has("binoculars") else 1.0)
 
 func can_enter() -> bool:
 	return not inside and tank.alive and tank.covers(driver.pos, 1.6)
