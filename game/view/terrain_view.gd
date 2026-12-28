@@ -5,6 +5,7 @@ extends Node3D
 const CHUNK := 64
 var material: ShaderMaterial
 var terrain: Terrain
+var _bush: Dictionary = {}         # cell -> [multimesh, index]
 var rng := RandomNumberGenerator.new()
 
 const CONIFER := ["frozen_lake", "mountain_pass", "deep_forest"]
@@ -17,7 +18,9 @@ func build(t: Terrain) -> void:
 		for cx in range(0, Terrain.N - 1, CHUNK):
 			_chunk(cx, cz)
 	_trees()
+	_bushes()
 	_buildings()
+	_scenery()
 
 func _material() -> void:
 	var images: Array[Image] = []
@@ -184,6 +187,98 @@ func _trees() -> void:
 			mm.set_instance_transform(i, spots[key][i])
 		var node := MultiMeshInstance3D.new()
 		node.multimesh = mm
+		add_child(node)
+
+func _bushes() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var green := Color(0.24, 0.29, 0.11) if not terrain.slug in ["frozen_lake"] else Color(0.55, 0.58, 0.55)
+	for k in 4:
+		_blob(st, Vector3(cos(k * 1.7) * 0.6, 0.5 + 0.12 * k, sin(k * 1.7) * 0.6), Vector3(0.95, 0.75, 0.95), green * rng.randf_range(0.8, 1.15), 4, 7)
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/tree.gdshader")
+	st.set_material(m)
+	var mesh := st.commit()
+	var spots := {}
+	for o in terrain.bushes.size():
+		if terrain.bushes[o]:
+			var key := Vector2i(o % Terrain.N / 64, o / Terrain.N / 64)
+			if not spots.has(key):
+				spots[key] = PackedInt32Array()
+			spots[key].append(o)
+	for key: Vector2i in spots:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh
+		mm.instance_count = spots[key].size()
+		for i in mm.instance_count:
+			var o: int = spots[key][i]
+			var x := (o % Terrain.N) * terrain.cell
+			var z := (o / Terrain.N) * terrain.cell
+			mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.8, 1.35)), Vector3(x, terrain.height(x, z), z)))
+			_bush[o] = [mm, i]
+		var node := MultiMeshInstance3D.new()
+		node.multimesh = mm
+		node.visibility_range_end = 420
+		add_child(node)
+
+## Flatten bushes under a driving tank.
+func crush(t: TankSim) -> void:
+	for c in t.corners(t.pos, t.yaw):
+		var o := terrain.crush(c.x, c.y)
+		if o >= 0 and _bush.has(o):
+			var x: Transform3D = _bush[o][0].get_instance_transform(_bush[o][1])
+			_bush[o][0].set_instance_transform(_bush[o][1], Transform3D(x.basis.scaled(Vector3(1.2, 0.12, 1.2)), x.origin))
+
+## Rocks, rubble and grass tufts. Too small to matter in the fight, so only drawn.
+func _scenery() -> void:
+	var rocky := terrain.slug in ["quarry", "mountain_pass", "desert_dunes", "coastal_bluffs", "ruined_town"]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_blob(st, Vector3(0, 0.12, 0), Vector3(0.5, 0.3, 0.42), Color(0.42, 0.40, 0.36) if terrain.slug != "ruined_town" else Color(0.45, 0.33, 0.27), 3, 6)
+	var stone := StandardMaterial3D.new()
+	stone.vertex_color_use_as_albedo = true
+	stone.roughness = 0.95
+	st.set_material(stone)
+	_scatter(st.commit(), 9000 if rocky else 2200, func(g: int, x: float, z: float) -> bool: return g in [Defs.ROCK, Defs.SAND, Defs.ROAD, Defs.MUD] or (rocky and g == Defs.GRASS and rng.randf() < 0.3) or terrain.building_at(x + 4, z) >= 0, 0.35, 1.7, 260)
+	st = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for k in 7:
+		var a := k * 2.4
+		var at := Vector3(cos(a), 0, sin(a)) * 0.22 * (k % 3)
+		var side := Vector3(cos(a + 1.3), 0, sin(a + 1.3)) * 0.05
+		for v: Array in [[at - side, 0.5], [at + Vector3(cos(a) * 0.12, 0.42, sin(a) * 0.12), 1.2], [at + side, 0.5]]:
+			st.set_color(Color(0.30 * v[1], 0.33 * v[1], 0.14 * v[1]))
+			st.set_normal(Vector3.UP)
+			st.add_vertex(v[0])
+	var blade := StandardMaterial3D.new()
+	blade.vertex_color_use_as_albedo = true
+	blade.cull_mode = BaseMaterial3D.CULL_DISABLED
+	blade.roughness = 1.0
+	st.set_material(blade)
+	_scatter(st.commit(), 26000, func(g: int, _x: float, _z: float) -> bool: return g == Defs.GRASS, 0.7, 1.5, 130)
+
+func _scatter(mesh: Mesh, tries: int, fits: Callable, small: float, big: float, far: float) -> void:
+	var spots := {}
+	for k in tries:
+		var x := rng.randf_range(6, terrain.size - 6)
+		var z := rng.randf_range(6, terrain.size - 6)
+		if fits.call(terrain.ground_at(x, z), x, z) and terrain.building_at(x, z) < 0:
+			var key := Vector2i(int(x / 100), int(z / 100))
+			if not spots.has(key):
+				spots[key] = []
+			spots[key].append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(small, big)), Vector3(x, terrain.height(x, z), z)))
+	for key: Vector2i in spots:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh
+		mm.instance_count = spots[key].size()
+		for i in mm.instance_count:
+			mm.set_instance_transform(i, spots[key][i])
+		var node := MultiMeshInstance3D.new()
+		node.multimesh = mm
+		node.visibility_range_end = far
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(node)
 
 func _buildings() -> void:

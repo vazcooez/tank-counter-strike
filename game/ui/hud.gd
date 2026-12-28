@@ -1,44 +1,168 @@
 class_name Hud
 extends Control
-## Everything drawn over the battlefield.
+## Everything drawn over the battlefield, plus the shop, chat and pause screens.
 
 var game: Node
 var paused := false
 var feed: Array = []                # [text, colour, time left]
+var talk: Array = []                # chat lines: [name, colour, text, time left]
 var center := ["", Color.WHITE, 0.0]
+var pay_text := ["", Color.WHITE, 0.0]
 var pings: Array = []               # heard shots on the map: [pos, time left]
+var spots: Array = []               # enemies teammates see, roughly: [Vector2, time left]
+var ghosts: Dictionary = {}         # id -> [pos, team, time left]: where an enemy was last seen
+var hit_mark := 0.0
 var map_image: ImageTexture
 var font: Font
-var pause_box: Control
-const STATE := [Color(0.62, 0.72, 0.52), Color(0.95, 0.72, 0.2), Color(0.88, 0.2, 0.15)]
-const RED := Color(0.93, 0.33, 0.27)
-const BLUE := Color(0.38, 0.6, 1.0)
-const INK := Color(0.93, 0.92, 0.86)
-const PANEL := Color(0.07, 0.08, 0.06, 0.72)
+var shop: Shop
+var pause_box: PanelContainer
+var options: Options
+var chat_box: LineEdit
+var chat_team := false
+const STATE := [Style.GOOD, Style.WARN, Style.BAD]
+const INK := Style.INK
+const PANEL := Style.PANEL
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
+	theme = Style.theme()
 	font = ThemeDB.fallback_font
 	_make_map()
+	shop = Shop.new()
+	shop.client = game.client
+	shop.visible = false
+	add_child(shop)
 	pause_box = PanelContainer.new()
 	pause_box.visible = false
-	pause_box.set_anchors_preset(PRESET_CENTER)
+	add_child(pause_box)
+	_fill_pause()
+	options = Options.new()
+	options.settings = game.settings
+	options.visible = false
+	add_child(options)
+	chat_box = LineEdit.new()
+	chat_box.max_length = 120
+	chat_box.visible = false
+	chat_box.keep_editing_on_text_submit = false
+	chat_box.text_submitted.connect(func(s: String) -> void:
+		if s.strip_edges():
+			game.client.ask("chat", {"text": s, "team": chat_team})
+		close_chat())
+	add_child(chat_box)
+	round_changed(game.client.round_info)
+
+func _fill_pause() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
 	pause_box.add_child(v)
-	for item: Array in [["Back to the battle", toggle_pause], ["Leave the server", func() -> void: game._leave("You left the server.")], ["Quit the game", func() -> void: get_tree().root.propagate_notification(NOTIFICATION_WM_CLOSE_REQUEST); get_tree().quit()]]:
-		var b := Button.new()
-		b.text = item[0]
-		b.custom_minimum_size = Vector2(260, 44)
-		b.pressed.connect(item[1])
-		v.add_child(b)
-	add_child(pause_box)
+	v.add_child(Style.button("Back to the battle", 380, toggle_pause))
+	v.add_child(Style.label("Tank for the next spawn", 15, Color(INK, 0.7)))
+	var tanks := Style.row(v, 6)
+	for i in Defs.TANK_IDS.size():
+		var b := Style.button(Defs.tank(i).name, 90, func() -> void: game.client.ask("tank", {"kind": i}); toggle_pause())
+		b.disabled = not Defs.TANK_IDS[i] in game.client.allowed
+		tanks.add_child(b)
+	v.add_child(Style.label("Team", 15, Color(INK, 0.7)))
+	var teams := Style.row(v, 6)
+	for i in 3:
+		teams.add_child(Style.button(["Red", "Blue", "Watch"][i], 122, func() -> void: game.client.ask("team", {"team": i}); toggle_pause()))
+	v.add_child(Style.button("Settings", 380, func() -> void: toggle_pause(); options.visible = true))
+	v.add_child(Style.button("Leave the server", 380, func() -> void: game._leave("You left the server.")))
+	v.add_child(Style.button("Quit the game", 380, func() -> void: get_tree().root.propagate_notification(NOTIFICATION_WM_CLOSE_REQUEST); get_tree().quit()))
 
 func toggle_pause() -> void:
 	paused = not paused
 	pause_box.visible = paused
-	pause_box.position = (size - pause_box.size) * 0.5
+
+func typing() -> bool:
+	return chat_box.visible
+
+## A window is open, so the mouse belongs to it and not to the gun.
+func modal() -> bool:
+	return paused or shop.visible or options.visible or chat_box.visible
+
+func escape() -> void:
+	if shop.visible or options.visible:
+		shop.visible = false
+		options.visible = false
+	elif chat_box.visible:
+		close_chat()
+	else:
+		toggle_pause()
+
+func can_shop() -> bool:
+	return game.client.living and game.client.rig.inside and game.client.round_info.phase == Defs.BUY
+
+func toggle_shop() -> void:
+	if shop.visible:
+		shop.visible = false
+	elif can_shop():
+		shop.visible = true
+		shop.refresh()
+	else:
+		say("The shop opens only in the buy phase.")
+
+func open_chat(team: bool) -> void:
+	chat_team = team
+	chat_box.placeholder_text = "To your team" if team else "To everyone"
+	chat_box.visible = true
+	chat_box.text = ""
+	chat_box.grab_focus.call_deferred()
+	get_viewport().set_input_as_handled()
+
+func close_chat() -> void:
+	chat_box.visible = false
+	chat_box.release_focus()
+
+func chat(d: Dictionary) -> void:
+	talk.append([("(team) " if d.only else "") + d.name, Style.team(d.team), d.text, 12.0])
+	if talk.size() > 8:
+		talk.pop_front()
+
+func own_changed() -> void:
+	if shop.visible:
+		shop.refresh()
+
+func round_changed(d: Dictionary) -> void:
+	match int(d.phase):
+		Defs.WARMUP:
+			shop.visible = false
+		Defs.BUY:
+			if not game.bot:
+				(func() -> void:
+					if can_shop():
+						shop.visible = true
+						shop.refresh()).call_deferred()
+			ghosts.clear()
+			spots.clear()
+		Defs.ROUND:
+			shop.visible = false
+			_center("Destroy the enemy team", INK, 2.5)
+		Defs.ROUND_END:
+			var w: int = d.winner
+			_center("%s\n%s" % ["Round drawn" if w < 0 else Defs.TEAMS[w] + " wins the round", d.why], INK if w < 0 else Style.team(w), 7.0)
+
+func paid(d: Dictionary) -> void:
+	pay_text = ["%s%s  %s" % ["+" if d.amount > 0 else "", Style.money(d.amount), d.why], Style.GOLD if d.amount > 0 else Style.BAD, 4.0]
+
+func intel(d: Dictionary) -> void:
+	for p: Vector2 in d.spots:
+		spots.append([p, 1.4])
+	for p: Vector2 in d.noises:
+		pings.append([Vector3(p.x, 0, p.y), 1.5])
+
+func mark_hit() -> void:
+	hit_mark = 0.25
+
+func killed(d: Dictionary) -> void:
+	var r: Dictionary = game.client.roster
+	var by: String = r.get(d.by, {}).get("name", "")
+	say("%s was killed on foot: %s%s" % [r.get(d.id, {}).get("name", "A driver"), d.why, " (%s)" % by if by and d.by != d.id else ""], Style.team(r.get(d.id, {}).get("team", 0)))
+	if d.id == game.client.my_id:
+		_center("You are out until the next round", Style.BAD, 5.0)
+	elif d.by == game.client.my_id:
+		_center("Enemy driver killed", Style.GOLD)
 
 func _make_map() -> void:
 	var t: Terrain = game.client.terrain
@@ -59,8 +183,8 @@ func _make_map() -> void:
 	map_image = ImageTexture.create_from_image(im)
 
 func say(text: String, color := INK) -> void:
-	feed.append([text, color, 6.0])
-	if feed.size() > 6:
+	feed.append([text, color, 7.0])
+	if feed.size() > 7:
 		feed.pop_front()
 
 func _center(text: String, color: Color, time := 1.8) -> void:
@@ -77,105 +201,251 @@ func hit(d: Dictionary) -> void:
 		names.append(Defs.PART_NAMES[p].to_lower())
 	var parts := ", ".join(names)
 	if d.mine:
-		match d.result:
-			Defs.HIT_PIERCED: _center("PIERCED" + ("  -  " + parts if parts else ""), Color(1, 0.75, 0.3))
-			Defs.HIT_RICOCHET: _center("RICOCHET", Color(0.75, 0.78, 0.8))
-			Defs.HIT_STOPPED: _center("NO PENETRATION" + ("  -  " + parts if parts else ""), Color(0.75, 0.78, 0.8))
-			Defs.HIT_OUTSIDE: _center("HIT  -  " + parts, Color(1, 0.88, 0.55))
+		hit_mark = 0.25
+		match int(d.result):
+			Defs.HIT_PIERCED: _center("Pierced" + (": " + parts if parts else ""), Style.GOLD)
+			Defs.HIT_RICOCHET: _center("Ricochet", Color(0.75, 0.78, 0.8))
+			Defs.HIT_STOPPED: _center("Did not pierce" + (": " + parts if parts else ""), Color(0.75, 0.78, 0.8))
+			Defs.HIT_OUTSIDE: _center("Hit" + (": " + parts if parts else ""), Color(1, 0.88, 0.55))
 	else:
-		match d.result:
+		match int(d.result):
 			Defs.HIT_RICOCHET: say("A shell bounced off your armor")
 			Defs.HIT_STOPPED: say("Your armor stopped a shell")
-			_: say("You were hit" + (": " + parts if parts else ""), RED)
+			_: say("You were hit" + (": " + parts if parts else ""), Style.BAD)
 
 func lost(d: Dictionary) -> void:
 	var r: Dictionary = game.client.roster
-	var who: String = r.get(d.id, {}).get("name", "A tank")
 	var by: String = r.get(d.by, {}).get("name", "")
-	var c := RED if r.get(d.id, {}).get("team", 0) == 0 else BLUE
-	say("%s: %s%s" % [who, d.why, " (hit by %s)" % by if by else ""], c)
+	say("%s: %s%s" % [r.get(d.id, {}).get("name", "A tank"), d.why, " (hit by %s)" % by if by and d.by != d.id else ""], Style.team(r.get(d.id, {}).get("team", 0)))
 	if d.id == game.client.my_id:
-		_center("YOUR TANK IS LOST", RED, 5.0)
+		_center("Your tank is lost", Style.BAD, 5.0)
+	elif d.by == game.client.my_id:
+		_center("Tank destroyed", Style.GOLD, 2.5)
+
+static func _age(list: Array, dt: float) -> void:
+	for f: Array in list.duplicate():
+		f[-1] -= dt
+		if f[-1] <= 0:
+			list.erase(f)
 
 func _process(dt: float) -> void:
-	for f: Array in feed.duplicate():
-		f[2] -= dt
-		if f[2] <= 0:
-			feed.erase(f)
-	for p: Array in pings.duplicate():
-		p[1] -= dt
-		if p[1] <= 0:
-			pings.erase(p)
+	_age(feed, dt)
+	_age(talk, dt)
+	_age(pings, dt)
+	_age(spots, dt)
 	center[2] = maxf(0, center[2] - dt)
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if paused or not game.client or not game.client.active else Input.MOUSE_MODE_HIDDEN
+	pay_text[2] = maxf(0, pay_text[2] - dt)
+	hit_mark = maxf(0, hit_mark - dt)
+	var c: GameClient = game.client
+	if c == null:
+		return
+	for r: GameClient.Remote in c.remotes.values():
+		if r.sim.alive and r.sim.team != c.view_team():
+			ghosts[r.id] = [r.sim.pos, r.sim.team, 5.0]
+	for id: int in ghosts.keys():
+		if not c.remotes.has(id) or not c.remotes[id].sim.alive:
+			ghosts[id][2] -= dt
+			if ghosts[id][2] <= 0 or (c.remotes.has(id) and not c.remotes[id].sim.alive):
+				ghosts.erase(id)
+	if shop.visible and not can_shop():
+		shop.visible = false
+	for b: Control in [shop, pause_box, options]:
+		if b.visible:
+			b.position = ((size - b.size) * 0.5).max(Vector2.ZERO)
+	chat_box.position = Vector2(24, size.y - 330)
+	chat_box.size = Vector2(420, 40)
+	var want := Input.MOUSE_MODE_VISIBLE
+	if not modal() and c.living:
+		want = Input.MOUSE_MODE_CAPTURED if game.sighting else (Input.MOUSE_MODE_HIDDEN if c.rig.inside else Input.MOUSE_MODE_VISIBLE)
+	if Input.mouse_mode != want:
+		Input.mouse_mode = want
 	queue_redraw()
 
 func _exit_tree() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _text(at: Vector2, s: String, size_px: int, c := INK, align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0) -> void:
-	draw_string_outline(font, at, s, align, width, size_px, 4, Color(0, 0, 0, 0.55))
+	draw_string_outline(font, at, s, align, width, size_px, 5, Color(0, 0, 0, 0.6 * c.a))
 	draw_string(font, at, s, align, width, size_px, c)
 
+func _mid(y: float, s: String, px: int, c := INK) -> void:
+	_text(Vector2(0, y), s, px, c, HORIZONTAL_ALIGNMENT_CENTER, size.x)
+
 func _draw() -> void:
-	if game.client == null:
-		return
 	var c: GameClient = game.client
-	if not c.active:
-		_text(Vector2(0, size.y * 0.5), "All 40 places are taken. You are in the queue and will join when one is free.", 24, INK, HORIZONTAL_ALIGNMENT_CENTER, size.x)
+	if c == null or not c.ready_to_show:
 		return
 	var me := c.me
 	_names()
-	if me.alive:
-		_aim_marks(me)
-	_tank_panel(me)
-	_shells(me)
+	if c.living and c.rig.inside:
+		if game.sighting:
+			_sight_frame()
+		if not modal():
+			_aim_marks(me)
+		_tank_panel(me)
+		_shells(me)
+	elif c.living:
+		_on_foot(c)
+	else:
+		_watching(c)
 	_map(c)
 	_score(c)
+	_money(c)
 	var y := 40.0
 	for f: Array in feed:
-		_text(Vector2(24, y), f[0], 17, Color(f[1], minf(1, f[2])))
-		y += 24
-	if center[2] > 0:
-		_text(Vector2(0, size.y * 0.3), center[0], 30, Color(center[1], minf(1, center[2] * 2)), HORIZONTAL_ALIGNMENT_CENTER, size.x)
-	if not me.alive:
-		_text(Vector2(0, size.y * 0.36), "A new tank is on its way", 20, INK, HORIZONTAL_ALIGNMENT_CENTER, size.x)
-	elif me.fire_time >= 0:
-		_text(Vector2(0, size.y * 0.2), "YOUR TANK IS ON FIRE  %d s" % ceili(me.fire_time), 26, Color(1, 0.5, 0.15), HORIZONTAL_ALIGNMENT_CENTER, size.x)
-	elif me.part(Defs.ENGINE) == Defs.BROKEN or me.part(Defs.GUN) == Defs.BROKEN or me.part(Defs.TRACK_L) == Defs.BROKEN or me.part(Defs.TRACK_R) == Defs.BROKEN:
-		_text(Vector2(0, size.y - 24), "Backspace: give up this tank and get a new one", 16, Color(INK, 0.8), HORIZONTAL_ALIGNMENT_CENTER, size.x)
-	if Input.is_physical_key_pressed(KEY_TAB):
+		_text(Vector2(24, y), f[0], 16, Color(f[1], minf(1, f[2])))
+		y += 23
+	y = size.y - 345 - talk.size() * 23
+	for t: Array in talk:
+		var a := minf(1, t[3])
+		_text(Vector2(24, y), t[0] + ":", 16, Color(t[1], a))
+		_text(Vector2(32 + font.get_string_size(t[0] + ":", HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x, y), t[2], 16, Color(INK, a))
+		y += 23
+	if center[2] > 0 and not shop.visible:
+		var line := 0
+		for s: String in center[0].split("\n"):
+			_mid(size.y * 0.27 + line * 34, s, 32 if line == 0 else 20, Color(center[1], minf(1, center[2] * 2)))
+			line += 1
+	if pay_text[2] > 0:
+		_mid(size.y * 0.36, pay_text[0], 18, Color(pay_text[1], minf(1, pay_text[2])))
+	_hints(c, me)
+	if (Keys.down("scores") and not typing()) or c.round_info.phase == Defs.MATCH_END:
 		_scoreboard(c)
 
-func _names() -> void:
-	for id: int in game.views:
-		if id == game.client.my_id or not game.client.remotes.has(id):
-			continue
-		var s: TankSim = game.client.remotes[id].sim
-		var at: Vector3 = s.pos + Vector3.UP * 4.2
-		if not s.alive or game.camera.is_position_behind(at):
-			continue
-		var p: Vector2 = game.camera.unproject_position(at)
-		if not Rect2(Vector2.ZERO, size).grow(60).has_point(p):
-			continue
-		var col := RED if s.team == 0 else BLUE
-		_mark(p + Vector2(0, 2), s.team, 5, col)
-		_text(p + Vector2(-100, -8), s.name, 14, col, HORIZONTAL_ALIGNMENT_CENTER, 200)
+func _hints(c: GameClient, me: TankSim) -> void:
+	var info := c.round_info
+	if info.phase == Defs.WARMUP:
+		_mid(size.y * 0.16, "Warm-up. The match starts when both teams have players.", 19, Style.GOLD)
+	elif info.phase == Defs.BUY and c.living and not shop.visible:
+		_mid(size.y * 0.16, "%s: shop. Guns are safe until the round starts." % Keys.title("shop"), 18, Style.GOLD)
+	if not c.living:
+		return
+	var y := size.y - 104
+	if me.alive and me.fire_time >= 0:
+		_mid(size.y * 0.2, "Your tank is on fire: %d s" % ceili(me.fire_time), 26, Color(1, 0.55, 0.2))
+		if c.rig.inside:
+			_mid(size.y * 0.2 + 28, "%s: extinguisher" % Keys.title("douse") if c.own.douse > 0 else "Stop and hold %s to bail out" % Keys.title("use"), 18)
+	elif c.rig.inside and info.phase == Defs.ROUND:
+		for p in Defs.PARTS:
+			if me.part(p) == Defs.BROKEN:
+				_mid(y, "Hold %s while standing still to climb out, then hold %s beside the broken part" % [Keys.title("use"), Keys.title("repair")], 16, Color(INK, 0.85))
+				break
+	if c.rig.use_time > 0.05:
+		_ring(size * 0.5 + Vector2(0, 90), c.rig.use_time / Defs.SWITCH_S, "Climbing out" if c.rig.inside else "Climbing in")
 
-## Red is a diamond and Blue a circle, so the teams differ by shape as well as color.
+func _ring(at: Vector2, k: float, text: String) -> void:
+	draw_arc(at, 26, 0, TAU, 48, Color(0, 0, 0, 0.5), 9, true)
+	draw_arc(at, 26, -PI / 2, -PI / 2 + TAU * clampf(k, 0, 1), 48, Style.GOLD, 6, true)
+	_text(at + Vector2(-150, 54), text, 16, INK, HORIZONTAL_ALIGNMENT_CENTER, 300)
+
+func _on_foot(c: GameClient) -> void:
+	var man := c.rig.driver
+	var o := Vector2(24, size.y - 104)
+	draw_rect(Rect2(o, Vector2(330, 80)), PANEL)
+	_text(o + Vector2(14, 28), "On foot, %s" % ["standing", "crouching", "lying down"][man.stance], 17)
+	draw_rect(Rect2(o + Vector2(14, 44), Vector2(300, 14)), Color(0, 0, 0, 0.5))
+	draw_rect(Rect2(o + Vector2(14, 44), Vector2(300 * man.health / 100.0, 14)), Style.GOOD if man.health > 50 else Style.BAD)
+	_text(o + Vector2(14, 75), "Health", 12, Color(INK, 0.6))
+	var tanks: Array = [c.me] if c.me.alive else []
+	for t: TankSim in tanks:
+		if t.pos.distance_to(man.pos) > 40.0:
+			continue
+		for p in Defs.PARTS:
+			if t.part(p) == Defs.OK:
+				continue
+			var at := t.part_place(p) + Vector3.UP * 1.2
+			if not game.camera.is_position_behind(at):
+				var s: Vector2 = game.camera.unproject_position(at)
+				draw_circle(s, 5, STATE[t.part(p)])
+				_text(s + Vector2(9, 5), Defs.PART_NAMES[p], 14, STATE[t.part(p)])
+	if c.work:
+		var who: String = "" if c.work[0] == c.my_id else c.roster.get(c.work[0], {}).get("name", "") + ": "
+		_ring(size * 0.5 + Vector2(0, 90), c.work[2], "Repairing %s%s" % [who, Defs.PART_NAMES[c.work[1]].to_lower()])
+	elif c.rig.can_enter() and c.rig.use_time < 0.05:
+		_mid(size.y - 130, "Hold %s to climb in, hold %s beside a broken part to repair it" % [Keys.title("use"), Keys.title("repair")], 16, Color(INK, 0.85))
+	elif not c.me.alive:
+		_mid(size.y - 130, "Your tank is gone. Stay alive, or help repair a teammate's tank (hold %s)." % Keys.title("repair"), 16, Color(INK, 0.85))
+
+func _watching(c: GameClient) -> void:
+	var row: Dictionary = c.roster.get(c.my_id, {})
+	var y := size.y - 60
+	if c.roster.has(c.watch):
+		_mid(y, "Watching %s.  %s: next player" % [c.roster[c.watch].name, Keys.title("fire")], 19)
+	if c.spectator():
+		pass
+	elif row.get("line", 0) > 0:
+		_mid(y + 26, "All places are taken. You are number %d in the queue." % row.line, 17, Style.GOLD)
+	elif c.round_info.phase == Defs.ROUND:
+		_mid(y + 26, "You are back in the next round", 16, Color(INK, 0.8))
+
+func _names() -> void:
+	var c: GameClient = game.client
+	for id: int in game.views:
+		var mine: bool = id == c.my_id and c.living
+		if game.sighting and mine or not (mine or c.remotes.has(id)):
+			continue
+		var s: TankSim = c.me if mine else c.remotes[id].sim
+		if s.alive:
+			_tag(game.views[id].position, client_name(id), s.team, 15, s.spec.hull[2] * 0.7, 3.0)
+	for id: int in game.people:
+		if id != c.my_id:
+			var r: Dictionary = c.roster.get(id, {})
+			_tag(game.people[id].position, r.get("name", ""), r.get("team", 0), 13, 0.3, 1.9)
+
+func client_name(id: int) -> String:
+	return game.client.roster.get(id, {}).get("name", "")
+
+## A name just above everything at `at` that is `wide` around and `tall` high, from any camera angle.
+func _tag(at: Vector3, text: String, team: int, px: int, wide: float, tall: float) -> void:
+	if game.camera.is_position_behind(at):
+		return
+	var p: Vector2 = game.camera.unproject_position(at + Vector3.UP * tall)
+	for k in 8:
+		p.y = minf(p.y, game.camera.unproject_position(at + Vector3(cos(k * TAU / 8) * wide, tall * 0.75, sin(k * TAU / 8) * wide)).y)
+	p.y -= 7
+	if Rect2(Vector2.ZERO, size).grow(60).has_point(p):
+		_text(p + Vector2(-120, 0), text, px, Style.team(team), HORIZONTAL_ALIGNMENT_CENTER, 240)
+
+## Map marks: Red is a diamond and Blue a circle, so the teams differ by shape as well as color.
 func _mark(p: Vector2, team: int, r: float, col: Color) -> void:
 	if team == 0:
 		draw_colored_polygon(PackedVector2Array([p + Vector2(0, -r * 1.25), p + Vector2(r * 1.25, 0), p + Vector2(0, r * 1.25), p + Vector2(-r * 1.25, 0)]), col)
 	else:
 		draw_circle(p, r, col)
 
+func _sight_frame() -> void:
+	var m := size * 0.5
+	var r := size.y * 0.46
+	var ring := PackedVector2Array()
+	for i in 65:
+		ring.append(m + Vector2.from_angle(TAU * i / 64) * r)
+	for i in 64:                       # everything outside the lens is black
+		var a := ring[i]
+		var b := ring[i + 1]
+		draw_colored_polygon(PackedVector2Array([a, b, m + (b - m) * 4.0, m + (a - m) * 4.0]), Color(0.01, 0.01, 0.01, 0.97))
+	draw_arc(m, r, 0, TAU, 96, Color(0, 0, 0, 0.8), 8, true)
+	for k in range(-4, 5):
+		if k != 0:
+			draw_line(m + Vector2(k * r * 0.12, -5), m + Vector2(k * r * 0.12, 5), Color(0, 0, 0, 0.7), 2)
+	draw_line(m + Vector2(-r, 0), m + Vector2(-r * 0.06, 0), Color(0, 0, 0, 0.55), 1.5)
+	draw_line(m + Vector2(r * 0.06, 0), m + Vector2(r, 0), Color(0, 0, 0, 0.55), 1.5)
+	draw_line(m + Vector2(0, r * 0.06), m + Vector2(0, r), Color(0, 0, 0, 0.55), 1.5)
+	_text(m + Vector2(-100, r * 0.68), "%d m" % roundi(game.client.me.pos.distance_to(game.aim_point)), 17, INK, HORIZONTAL_ALIGNMENT_CENTER, 200)
+
 func _aim_marks(me: TankSim) -> void:
-	var mouse := get_viewport().get_mouse_position()
+	var mouse: Vector2 = game.aim_mark()
 	var ready := me.reload <= 0.0 and me.shells[me.shell_type] > 0 and me.part(Defs.GUN) != Defs.BROKEN
 	var col := INK if ready else Color(0.95, 0.6, 0.3)
 	draw_arc(mouse, 13, 0, TAU, 32, Color(0, 0, 0, 0.5), 4, true)
 	draw_arc(mouse, 13, 0, TAU, 32, col, 1.8, true)
 	draw_circle(mouse, 1.8, col)
+	if me.part(Defs.GUN) == Defs.BROKEN:
+		_text(mouse + Vector2(-100, 42), "Gun broken", 15, Style.BAD, HORIZONTAL_ALIGNMENT_CENTER, 200)
+	elif me.shells[0] + me.shells[1] + me.shells[2] == 0:
+		_text(mouse + Vector2(-100, 42), "No shells", 15, Style.BAD, HORIZONTAL_ALIGNMENT_CENTER, 200)
+	if hit_mark > 0:
+		for d: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+			draw_line(mouse + d * 7, mouse + d * 15, Color.WHITE, 2.5, true)
 	if me.reload > 0:
 		var k := 1.0 - me.reload / me.reload_time()
 		draw_arc(mouse, 20, -PI / 2, -PI / 2 + TAU * k, 40, Color(0.95, 0.6, 0.3), 3, true)
@@ -205,8 +475,13 @@ func _aim_marks(me: TankSim) -> void:
 func _tank_panel(me: TankSim) -> void:
 	var o := Vector2(24, size.y - 262)
 	draw_rect(Rect2(o, Vector2(330, 238)), PANEL)
-	_text(o + Vector2(14, 26), "%s  -  %s" % [me.spec.name, me.spec.role], 17)
+	_text(o + Vector2(14, 26), "%s, %s" % [me.spec.name, me.spec.role.to_lower()], 17)
 	_text(o + Vector2(14, 224), "%d km/h" % roundi(absf(me.speed()) * 3.6), 20)
+	var own: Dictionary = game.client.own
+	if own.smoke > 0:
+		_text(o + Vector2(340, 208), "%s  smoke x%d" % [Keys.title("smoke"), own.smoke], 15)
+	if own.douse > 0:
+		_text(o + Vector2(340, 230), "%s  extinguisher" % Keys.title("douse"), 15)
 	# plan view of the tank
 	var c := o + Vector2(82, 122)
 	var st := func(p: int) -> Color: return STATE[me.part(p)]
@@ -231,13 +506,13 @@ func _tank_panel(me: TankSim) -> void:
 
 func _shells(me: TankSim) -> void:
 	var w := 176.0
-	var o := Vector2(size.x * 0.5 - w * 1.5 - 8, size.y - 84)
+	var o := Vector2(size.x * 0.5 - w * 1.5 - 8, size.y - 74)
 	for i in 3:
 		var r := Rect2(o + Vector2(i * (w + 8), 0), Vector2(w, 46))
 		var on := me.shell_type == i
 		draw_rect(r, Color(0.32, 0.33, 0.2, 0.85) if on else PANEL)
 		var col := INK if me.shells[i] > 0 else Color(INK, 0.35)
-		_text(r.position + Vector2(10, 29), "%d  %s" % [i + 1, Defs.SHELL_NAMES[i]], 14, col)
+		_text(r.position + Vector2(10, 29), "%s  %s" % [Keys.title("shell%d" % (i + 1)), Defs.SHELL_NAMES[i]], 14, col)
 		_text(r.position + Vector2(0, 31), str(me.shells[i]), 21, col, HORIZONTAL_ALIGNMENT_RIGHT, w - 10)
 		if on and me.reload > 0:
 			draw_rect(Rect2(r.position + Vector2(0, 42), Vector2(w * (1.0 - me.reload / me.reload_time()), 4)), Color(0.95, 0.6, 0.3))
@@ -249,52 +524,89 @@ func _map(c: GameClient) -> void:
 	draw_rect(Rect2(o - Vector2(3, 3), Vector2(s + 6, s + 6)), PANEL)
 	draw_texture_rect(map_image, Rect2(o, Vector2(s, s)), false)
 	var at := func(p: Vector3) -> Vector2: return o + Vector2(p.x, p.z) * k
-	var me: Vector2 = at.call(c.me.pos)
-	if c.me.alive:
+	var view: Vector2 = at.call(game.cam_focus)
+	if c.living:
 		var pts := PackedVector2Array()
 		for i in 49:
-			pts.append((me + Vector2.from_angle(TAU * i / 48) * c.me.sight() * k).clamp(o, o + Vector2(s, s)))
+			pts.append((view + Vector2.from_angle(TAU * i / 48) * c.rig.sight() * k).clamp(o, o + Vector2(s, s)))
 		draw_polyline(pts, Color(1, 1, 1, 0.55), 1.2, true)
+	if c.round_info.phase == Defs.BUY and c.me.hold.z > 0:
+		draw_arc(o + Vector2(c.me.hold.x, c.me.hold.y) * k, c.me.hold.z * k, 0, TAU, 32, Style.GOLD, 1.5, true)
 	for p: Array in pings:
-		draw_arc(at.call(p[0]), 5 + 8 * (1 - p[1] / 2.5), 0, TAU, 20, Color(1, 0.8, 0.3, p[1] / 2.5), 2, true)
+		draw_arc(at.call(p[0]), 5 + 8 * (1 - p[1] / 2.5), 0, TAU, 20, Color(1, 0.8, 0.3, minf(1, p[1] / 2.5)), 2, true)
+	var foe := Style.team(1 - c.view_team())
+	for p: Array in spots:
+		_mark(o + p[0] * k, 1 - c.view_team(), 3.2, Color(foe, 0.7))
+	for id: int in ghosts:
+		if not c.remotes.has(id):
+			_mark(at.call(ghosts[id][0]), ghosts[id][1], 3.6, Color(foe, 0.15 + 0.1 * ghosts[id][2]))
 	for r: GameClient.Remote in c.remotes.values():
 		if r.sim.alive:
-			_mark(at.call(r.sim.pos), r.sim.team, 3.6, RED if r.sim.team == 0 else BLUE)
-	draw_set_transform(me, -c.me.yaw)
-	draw_colored_polygon(PackedVector2Array([Vector2(0, -11), Vector2(8, 9), Vector2(0, 5), Vector2(-8, 9)]), Color(0, 0, 0, 0.75))
-	draw_colored_polygon(PackedVector2Array([Vector2(0, -8), Vector2(5.5, 6), Vector2(0, 3), Vector2(-5.5, 6)]), Color.WHITE)
-	draw_set_transform(Vector2.ZERO)
+			_mark(at.call(r.sim.pos), r.sim.team, 3.6, Style.team(r.sim.team))
+		else:
+			draw_line(at.call(r.sim.pos) - Vector2(3, 3), at.call(r.sim.pos) + Vector2(3, 3), Color(0.1, 0.1, 0.1), 2)
+	for w: GameClient.Walker in c.walkers.values():
+		draw_circle(at.call(w.man.pos), 2.0, Style.team(c.roster.get(w.id, {}).get("team", 0)))
+	if c.living:
+		if not c.rig.inside and c.me.alive:
+			draw_rect(Rect2(at.call(c.me.pos) - Vector2(3, 3), Vector2(6, 6)), INK, false, 1.5)
+		draw_set_transform(view, -(c.me.yaw if c.rig.inside else c.rig.driver.yaw))
+		draw_colored_polygon(PackedVector2Array([Vector2(0, -11), Vector2(8, 9), Vector2(0, 5), Vector2(-8, 9)]), Color(0, 0, 0, 0.75))
+		draw_colored_polygon(PackedVector2Array([Vector2(0, -8), Vector2(5.5, 6), Vector2(0, 3), Vector2(-5.5, 6)]), Color.WHITE)
+		draw_set_transform(Vector2.ZERO)
 
 func _score(c: GameClient) -> void:
-	var n := [0, 0]
-	var k := [0, 0]
+	var alive := [0, 0]
 	for r: Dictionary in c.roster.values():
-		n[r.team] += int(r.active)
-		k[r.team] += r.kills
+		if r.team < 2 and r.living:
+			alive[r.team] += 1
+	var info := c.round_info
 	var x := size.x * 0.5
-	draw_rect(Rect2(x - 190, 10, 380, 38), PANEL)
-	_mark(Vector2(x - 170, 29), 0, 5, RED)
-	_text(Vector2(x - 154, 35), "Red  %d in play" % n[0], 15, RED)
-	_mark(Vector2(x + 170, 29), 1, 5, BLUE)
-	_text(Vector2(x, 35), "Blue  %d in play" % n[1], 15, BLUE, HORIZONTAL_ALIGNMENT_RIGHT, 156)
-	_text(Vector2(x - 60, 37), "%d : %d" % k, 21, INK, HORIZONTAL_ALIGNMENT_CENTER, 120)
+	draw_rect(Rect2(x - 210, 10, 420, 62), PANEL)
+	for t in 2:
+		var s := -1.0 if t == 0 else 1.0
+		var left := x - 200 if t == 0 else x + 60
+		var al := HORIZONTAL_ALIGNMENT_LEFT if t == 0 else HORIZONTAL_ALIGNMENT_RIGHT
+		_text(Vector2(left, 34), Defs.TEAMS[t], 16, Style.team(t), al, 140)
+		_text(Vector2(left, 60), "%d alive" % alive[t], 14, Color(INK, 0.85), al, 140)
+		_text(Vector2(x + s * 88 - 30, 46), str(info.wins[t]), 28, Style.team(t), HORIZONTAL_ALIGNMENT_CENTER, 60)
+	var t := ceili(info.left)
+	_text(Vector2(x - 60, 38), "%d:%02d" % [t / 60, t % 60] if info.phase != Defs.WARMUP else "--:--", 24, Style.BAD if info.phase == Defs.ROUND and t <= 30 else INK, HORIZONTAL_ALIGNMENT_CENTER, 120)
+	_text(Vector2(x - 60, 61), ["Warm-up", "Buy", "Round %d" % info.number, "Round over", "Match over"][info.phase], 14, Color(INK, 0.75), HORIZONTAL_ALIGNMENT_CENTER, 120)
+
+func _money(c: GameClient) -> void:
+	if c.active:
+		_text(Vector2(size.x - 262, size.y - 278), Style.money(c.own.money), 24, Style.GOLD)
 
 func _scoreboard(c: GameClient) -> void:
-	var o := Vector2(size.x * 0.5 - 420, 80)
-	draw_rect(Rect2(o, Vector2(840, 600)), Color(0.05, 0.06, 0.045, 0.9))
-	_text(o + Vector2(20, 34), "%s  -  %s" % [c.server_name, c.terrain.info.name], 20)
-	var rtt := c.peer.get_peer(1).get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME) if c.peer.get_peer(1) else 0.0
-	_text(o + Vector2(0, 34), "ping %d ms" % rtt, 16, INK, HORIZONTAL_ALIGNMENT_RIGHT, 820)
+	var w := 1240.0
+	var o := Vector2(size.x * 0.5 - w * 0.5, 84)
+	var info := c.round_info
+	draw_rect(Rect2(o, Vector2(w, 640)), Color(0.05, 0.06, 0.045, 0.93))
+	var title := "%s   %s" % [c.server_name, c.terrain.info.name]
+	if info.phase == Defs.MATCH_END:
+		title = "Draw" if info.wins[0] == info.wins[1] else "%s wins the match" % Defs.TEAMS[0 if info.wins[0] > info.wins[1] else 1]
+	_text(o + Vector2(20, 36), title, 24)
+	_text(o + Vector2(0, 36), "First to %d, at most %d rounds" % [info.need, info.max], 15, Color(INK, 0.7), HORIZONTAL_ALIGNMENT_RIGHT, w - 20)
+	var heads := [["Tanks", 262], ["Drivers", 312], ["Parts", 366], ["Repairs", 410], ["Out", 464], ["Money", 500], ["Ping", 560]]
 	for team in 2:
-		var list := c.roster.values().filter(func(r: Dictionary) -> bool: return r.team == team)
-		list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.kills > b.kills)
-		var x := o.x + 20 + team * 410
-		_text(Vector2(x, o.y + 72), ["Red", "Blue"][team], 18, [RED, BLUE][team])
-		_text(Vector2(x + 190, o.y + 72), "tank", 13, Color(INK, 0.6))
-		_text(Vector2(x + 290, o.y + 72), "won  lost", 13, Color(INK, 0.6))
+		var x := o.x + 20 + team * (w * 0.5)
+		_text(Vector2(x, o.y + 74), "%s  %d" % [Defs.TEAMS[team], info.wins[team]], 19, Style.team(team))
+		for h: Array in heads:
+			_text(Vector2(x + h[1] - 10, o.y + 74), h[0], 12, Color(INK, 0.6))
+		var list := c.roster.values().filter(func(r: Dictionary) -> bool: return r.team == team and r.active)
+		list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.kills * 2 + a.drivers > b.kills * 2 + b.drivers)
 		for i in mini(list.size(), 20):
-			var y := o.y + 98 + i * 24
-			_text(Vector2(x, y), list[i].name, 15, Color.WHITE if list[i].name == c.me.name else INK)
-			_text(Vector2(x + 190, y), Defs.tank(list[i].kind).name, 14, Color(INK, 0.75))
-			_text(Vector2(x + 296, y), "%d" % list[i].kills, 15)
-			_text(Vector2(x + 340, y), "%d" % list[i].losses, 15)
+			var y := o.y + 100 + i * 24
+			var r: Dictionary = list[i]
+			var col := Color.WHITE if r.id == c.my_id else INK
+			if not r.living:
+				col = Color(col, 0.45)
+			_text(Vector2(x, y), r.name, 15, col, HORIZONTAL_ALIGNMENT_LEFT, 150)
+			_text(Vector2(x + 156, y), Defs.tank(r.kind).name, 14, Color(col, col.a * 0.75))
+			var cells := [r.kills, r.drivers, r.parts, r.repairs, r.losses, Style.money(r.money) if r.money >= 0 else "", r.ping]
+			for k in cells.size():
+				_text(Vector2(x + heads[k][1], y), str(cells[k]), 14, col)
+	var rest := c.roster.values().filter(func(r: Dictionary) -> bool: return not r.active).map(func(r: Dictionary) -> String: return "%s (%s)" % [r.name, "watching" if r.team == 2 else "queue %d" % r.line])
+	if rest:
+		_text(o + Vector2(20, 622), ", ".join(rest).left(170), 14, Color(INK, 0.7))

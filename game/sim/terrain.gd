@@ -10,6 +10,7 @@ var heights := PackedFloat32Array()
 var ground: PackedByteArray
 var trees: PackedByteArray
 var buildings: Array[Dictionary] = []   # {pos: Vector2 centre, half: Vector2, base, top}
+var bushes := PackedByteArray()         # cells with a bush: it hides, but does not stop anyone
 var _bgrid: Dictionary = {}             # 32 m cell -> building indices
 
 static func load_map(map_slug: String) -> Terrain:
@@ -41,7 +42,40 @@ static func load_map(map_slug: String) -> Terrain:
 				if not t._bgrid.has(key):
 					t._bgrid[key] = []
 				t._bgrid[key].append(idx)
+	t._plant()
 	return t
+
+## Bushes grow in grass near the edge of a wood. The same rule gives the same bushes on every PC.
+func _plant() -> void:
+	bushes.resize(N * N)
+	for j in range(3, N - 3):
+		for i in range(3, N - 3):
+			var o := j * N + i
+			if ground[o] != Defs.GRASS or trees[o] != 0:
+				continue
+			var h := ((i * 73856093) ^ (j * 19349663)) & 0xffff
+			if h % 11 != 0 or building_at(i * cell, j * cell) >= 0:
+				continue
+			if trees[o - 3] or trees[o + 3] or trees[o - 3 * N] or trees[o + 3 * N] or h % 13 == 0:
+				bushes[o] = 1
+	for c: Array in [info.spawns.red, info.spawns.blue]:
+		var r := int(65.0 / cell)
+		for j in range(maxi(0, int(c[1] / cell) - r), mini(N, int(c[1] / cell) + r)):
+			for i in range(maxi(0, int(c[0] / cell) - r), mini(N, int(c[0] / cell) + r)):
+				bushes[j * N + i] = 0
+
+## Is there a bush within a few metres?
+func bush_at(x: float, z: float) -> bool:
+	var o := _index(x, z)
+	return bushes.size() > 0 and o > N and o < N * (N - 1) and (bushes[o] | bushes[o - 1] | bushes[o + 1] | bushes[o - N] | bushes[o + N]) != 0
+
+## A tank drives here: the bush under it is gone. Returns its cell, or -1.
+func crush(x: float, z: float) -> int:
+	var o := _index(x, z)
+	if bushes.size() == 0 or bushes[o] == 0:
+		return -1
+	bushes[o] = 0
+	return o
 
 func height(x: float, z: float) -> float:
 	var fx := clampf(x / cell, 0.0, N - 1.001)
@@ -73,6 +107,10 @@ func solid(x: float, z: float) -> bool:
 	if trees[i] != 0 or ground[i] == Defs.DEEP:
 		return true
 	return building_at(x, z) >= 0
+
+## True if a person cannot stand here. People can walk between trees.
+func wall(x: float, z: float) -> bool:
+	return x < 4.0 or z < 4.0 or x > size - 4.0 or z > size - 4.0 or ground_at(x, z) == Defs.DEEP or building_at(x, z) >= 0
 
 func building_at(x: float, z: float) -> int:
 	for idx: int in _bgrid.get(Vector2i(int(x / 32), int(z / 32)), []):

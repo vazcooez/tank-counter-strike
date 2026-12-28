@@ -1,0 +1,17 @@
+{
+ "front_plates": {"name": "Front plates", "group": "Armor", "price": 1800, "text": "+25 mm front armor, 5% slower"},
+ "side_skirts": {"name": "Side skirts", "group": "Armor", "price": 1000, "text": "+15 mm side armor"},
+ "strong_tracks": {"name": "Reinforced tracks", "group": "Armor", "price": 900, "text": "Tracks take 40% more damage"},
+ "long_gun": {"name": "High-velocity gun", "group": "Power", "price": 2500, "text": "+10% penetration"},
+ "loader": {"name": "Loading assist", "group": "Power", "price": 2000, "text": "15% faster reload"},
+ "tuning": {"name": "Engine tuning", "group": "Power", "price": 1500, "text": "+15% engine power"},
+ "ap5": {"name": "Armor-piercing shells (5)", "group": "Shells", "price": 200, "shell": 0, "count": 5, "text": "Standard shells against tanks"},
+ "he5": {"name": "High-explosive shells (5)", "group": "Shells", "price": 200, "shell": 1, "count": 5, "text": "Against tracks, optics and drivers on foot"},
+ "tungsten5": {"name": "Tungsten shells (5)", "group": "Shells", "price": 600, "shell": 2, "count": 5, "text": "+25% penetration, 30% less part damage"},
+ "optics": {"name": "Coated optics", "group": "Vision", "price": 1000, "text": "+15% sight range"},
+ "periscope": {"name": "Commander's periscope", "group": "Vision", "price": 1500, "text": "+25% sight after standing still for 3 s"},
+ "camo": {"name": "Camouflage net", "group": "Vision", "price": 1200, "text": "Seen from 25% less far while still"},
+ "toolkit": {"name": "Repair toolkit", "group": "Field", "price": 600, "text": "Repairs 40% faster"},
+ "smoke": {"name": "Smoke launcher (2)", "group": "Field", "price": 500, "uses": 2, "text": "Blocks sight for 15 s"},
+ "extinguisher": {"name": "Fire extinguisher (1)", "group": "Field", "price": 400, "uses": 1, "text": "Puts out one fire from inside the tank"}
+}
