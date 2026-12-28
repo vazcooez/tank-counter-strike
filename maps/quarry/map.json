@@ -1,0 +1,100 @@
+{
+ "name": "Quarry",
+ "seed": 900,
+ "size_m": 1000,
+ "height_range_m": 60.1,
+ "ground_types": [
+  "road",
+  "grass",
+  "mud",
+  "shallow_water",
+  "deep_water",
+  "sand",
+  "snow",
+  "ice",
+  "rock"
+ ],
+ "spawns": {
+  "red": [
+   90.0,
+   500.0
+  ],
+  "blue": [
+   910.0,
+   500.0
+  ]
+ },
+ "spawn_radius_m": 60,
+ "capture_point": {
+  "x": 500.0,
+  "y": 500.0,
+  "radius_m": 40
+ },
+ "medium_tank_seconds_to_centre": {
+  "red": 38,
+  "blue": 39
+ },
+ "second_route_seconds": {
+  "red": 86,
+  "blue": 64
+ },
+ "drivable_percent": 93,
+ "buildings": [
+  {
+   "x": 237.4,
+   "y": 348.3,
+   "width": 20.9,
+   "length": 19.7,
+   "height": 10.5
+  },
+  {
+   "x": 176.4,
+   "y": 357.7,
+   "width": 23.3,
+   "length": 21.1,
+   "height": 9.3
+  },
+  {
+   "x": 212.0,
+   "y": 310.7,
+   "width": 17.8,
+   "length": 29.4,
+   "height": 8.6
+  },
+  {
+   "x": 209.3,
+   "y": 342.8,
+   "width": 16.8,
+   "length": 27.1,
+   "height": 7.4
+  },
+  {
+   "x": 229.5,
+   "y": 278.2,
+   "width": 28.9,
+   "length": 19.2,
+   "height": 6.7
+  },
+  {
+   "x": 773.3,
+   "y": 716.2,
+   "width": 16.2,
+   "length": 28.0,
+   "height": 7.0
+  },
+  {
+   "x": 766.8,
+   "y": 655.7,
+   "width": 14.8,
+   "length": 14.9,
+   "height": 5.7
+  },
+  {
+   "x": 805.0,
+   "y": 651.0,
+   "width": 19.7,
+   "length": 27.5,
+   "height": 10.7
+  }
+ ]
+}

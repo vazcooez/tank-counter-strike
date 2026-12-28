@@ -1,0 +1,79 @@
+{
+ "name": "Marshland",
+ "seed": 800,
+ "size_m": 1000,
+ "height_range_m": 14.9,
+ "ground_types": [
+  "road",
+  "grass",
+  "mud",
+  "shallow_water",
+  "deep_water",
+  "sand",
+  "snow",
+  "ice",
+  "rock"
+ ],
+ "spawns": {
+  "red": [
+   90.0,
+   500.0
+  ],
+  "blue": [
+   910.0,
+   500.0
+  ]
+ },
+ "spawn_radius_m": 60,
+ "capture_point": {
+  "x": 500.0,
+  "y": 500.0,
+  "radius_m": 40
+ },
+ "medium_tank_seconds_to_centre": {
+  "red": 37,
+  "blue": 37
+ },
+ "second_route_seconds": {
+  "red": 61,
+  "blue": 79
+ },
+ "drivable_percent": 81,
+ "buildings": [
+  {
+   "x": 484.4,
+   "y": 540.9,
+   "width": 17.0,
+   "length": 9.6,
+   "height": 9.4
+  },
+  {
+   "x": 516.2,
+   "y": 514.6,
+   "width": 16.9,
+   "length": 13.9,
+   "height": 8.7
+  },
+  {
+   "x": 462.2,
+   "y": 487.3,
+   "width": 9.3,
+   "length": 12.8,
+   "height": 6.5
+  },
+  {
+   "x": 535.2,
+   "y": 519.0,
+   "width": 11.6,
+   "length": 9.1,
+   "height": 6.7
+  },
+  {
+   "x": 523.1,
+   "y": 550.4,
+   "width": 9.6,
+   "length": 12.4,
+   "height": 6.1
+  }
+ ]
+}

@@ -1,0 +1,43 @@
+{
+ "name": "Deep Forest",
+ "seed": 602,
+ "size_m": 1000,
+ "height_range_m": 61.6,
+ "ground_types": [
+  "road",
+  "grass",
+  "mud",
+  "shallow_water",
+  "deep_water",
+  "sand",
+  "snow",
+  "ice",
+  "rock"
+ ],
+ "spawns": {
+  "red": [
+   90.0,
+   500.0
+  ],
+  "blue": [
+   910.0,
+   500.0
+  ]
+ },
+ "spawn_radius_m": 60,
+ "capture_point": {
+  "x": 500.0,
+  "y": 500.0,
+  "radius_m": 40
+ },
+ "medium_tank_seconds_to_centre": {
+  "red": 47,
+  "blue": 50
+ },
+ "second_route_seconds": {
+  "red": 55,
+  "blue": 58
+ },
+ "drivable_percent": 52,
+ "buildings": []
+}

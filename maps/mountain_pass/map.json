@@ -1,0 +1,58 @@
+{
+ "name": "Mountain Pass",
+ "seed": 403,
+ "size_m": 1200,
+ "height_range_m": 164.2,
+ "ground_types": [
+  "road",
+  "grass",
+  "mud",
+  "shallow_water",
+  "deep_water",
+  "sand",
+  "snow",
+  "ice",
+  "rock"
+ ],
+ "spawns": {
+  "red": [
+   108.0,
+   600.0
+  ],
+  "blue": [
+   1092.0,
+   600.0
+  ]
+ },
+ "spawn_radius_m": 60,
+ "capture_point": {
+  "x": 600.0,
+  "y": 600.0,
+  "radius_m": 40
+ },
+ "medium_tank_seconds_to_centre": {
+  "red": 57,
+  "blue": 58
+ },
+ "second_route_seconds": {
+  "red": 90,
+  "blue": 71
+ },
+ "drivable_percent": 68,
+ "buildings": [
+  {
+   "x": 556.7,
+   "y": 171.6,
+   "width": 14.1,
+   "length": 13.9,
+   "height": 5.2
+  },
+  {
+   "x": 618.9,
+   "y": 202.0,
+   "width": 8.5,
+   "length": 14.1,
+   "height": 8.5
+  }
+ ]
+}

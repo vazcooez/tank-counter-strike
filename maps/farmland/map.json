@@ -1,0 +1,240 @@
+{
+ "name": "Farmland",
+ "seed": 0,
+ "size_m": 1000,
+ "height_range_m": 48.3,
+ "ground_types": [
+  "road",
+  "grass",
+  "mud",
+  "shallow_water",
+  "deep_water",
+  "sand",
+  "snow",
+  "ice",
+  "rock"
+ ],
+ "spawns": {
+  "red": [
+   90.0,
+   500.0
+  ],
+  "blue": [
+   910.0,
+   500.0
+  ]
+ },
+ "spawn_radius_m": 60,
+ "capture_point": {
+  "x": 500.0,
+  "y": 500.0,
+  "radius_m": 40
+ },
+ "medium_tank_seconds_to_centre": {
+  "red": 40,
+  "blue": 42
+ },
+ "second_route_seconds": {
+  "red": 61,
+  "blue": 53
+ },
+ "drivable_percent": 86,
+ "buildings": [
+  {
+   "x": 606.5,
+   "y": 512.4,
+   "width": 10.0,
+   "length": 9.9,
+   "height": 5.1
+  },
+  {
+   "x": 468.7,
+   "y": 608.9,
+   "width": 12.1,
+   "length": 8.4,
+   "height": 6.9
+  },
+  {
+   "x": 408.6,
+   "y": 414.5,
+   "width": 13.2,
+   "length": 14.7,
+   "height": 6.8
+  },
+  {
+   "x": 423.6,
+   "y": 557.7,
+   "width": 15.6,
+   "length": 8.6,
+   "height": 6.5
+  },
+  {
+   "x": 528.3,
+   "y": 459.0,
+   "width": 12.0,
+   "length": 8.1,
+   "height": 5.7
+  },
+  {
+   "x": 560.2,
+   "y": 482.1,
+   "width": 16.3,
+   "length": 12.4,
+   "height": 6.2
+  },
+  {
+   "x": 606.1,
+   "y": 456.8,
+   "width": 10.0,
+   "length": 8.7,
+   "height": 8.5
+  },
+  {
+   "x": 596.5,
+   "y": 481.9,
+   "width": 8.7,
+   "length": 15.1,
+   "height": 10.9
+  },
+  {
+   "x": 526.7,
+   "y": 491.0,
+   "width": 10.8,
+   "length": 11.5,
+   "height": 9.1
+  },
+  {
+   "x": 558.3,
+   "y": 449.9,
+   "width": 9.2,
+   "length": 13.9,
+   "height": 6.6
+  },
+  {
+   "x": 510.3,
+   "y": 482.5,
+   "width": 13.6,
+   "length": 14.6,
+   "height": 9.2
+  },
+  {
+   "x": 553.2,
+   "y": 464.6,
+   "width": 13.3,
+   "length": 11.5,
+   "height": 10.4
+  },
+  {
+   "x": 570.8,
+   "y": 435.0,
+   "width": 9.1,
+   "length": 10.4,
+   "height": 10.9
+  },
+  {
+   "x": 429.2,
+   "y": 446.4,
+   "width": 11.5,
+   "length": 8.9,
+   "height": 9.5
+  },
+  {
+   "x": 416.5,
+   "y": 574.6,
+   "width": 11.5,
+   "length": 16.9,
+   "height": 5.3
+  },
+  {
+   "x": 595.6,
+   "y": 417.9,
+   "width": 8.6,
+   "length": 12.7,
+   "height": 9.0
+  },
+  {
+   "x": 622.8,
+   "y": 481.8,
+   "width": 12.6,
+   "length": 13.3,
+   "height": 7.8
+  },
+  {
+   "x": 509.7,
+   "y": 393.6,
+   "width": 10.5,
+   "length": 9.1,
+   "height": 9.6
+  },
+  {
+   "x": 405.6,
+   "y": 511.9,
+   "width": 10.5,
+   "length": 12.7,
+   "height": 5.1
+  },
+  {
+   "x": 529.4,
+   "y": 564.6,
+   "width": 10.2,
+   "length": 14.4,
+   "height": 5.3
+  },
+  {
+   "x": 376.5,
+   "y": 519.5,
+   "width": 8.3,
+   "length": 10.5,
+   "height": 5.7
+  },
+  {
+   "x": 455.3,
+   "y": 579.1,
+   "width": 10.0,
+   "length": 16.0,
+   "height": 10.1
+  },
+  {
+   "x": 387.4,
+   "y": 558.1,
+   "width": 11.7,
+   "length": 13.1,
+   "height": 6.9
+  },
+  {
+   "x": 577.9,
+   "y": 399.5,
+   "width": 16.5,
+   "length": 12.9,
+   "height": 8.3
+  },
+  {
+   "x": 419.0,
+   "y": 399.2,
+   "width": 10.1,
+   "length": 11.8,
+   "height": 10.0
+  },
+  {
+   "x": 420.7,
+   "y": 597.4,
+   "width": 11.0,
+   "length": 13.7,
+   "height": 7.0
+  },
+  {
+   "x": 555.9,
+   "y": 418.5,
+   "width": 16.4,
+   "length": 8.6,
+   "height": 7.5
+  },
+  {
+   "x": 436.8,
+   "y": 519.1,
+   "width": 14.3,
+   "length": 15.5,
+   "height": 10.8
+  }
+ ]
+}

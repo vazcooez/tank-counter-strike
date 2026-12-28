@@ -1,0 +1,149 @@
+{
+ "name": "Coastal Bluffs",
+ "seed": 700,
+ "size_m": 1200,
+ "height_range_m": 50.8,
+ "ground_types": [
+  "road",
+  "grass",
+  "mud",
+  "shallow_water",
+  "deep_water",
+  "sand",
+  "snow",
+  "ice",
+  "rock"
+ ],
+ "spawns": {
+  "red": [
+   108.0,
+   600.0
+  ],
+  "blue": [
+   1092.0,
+   600.0
+  ]
+ },
+ "spawn_radius_m": 60,
+ "capture_point": {
+  "x": 600.0,
+  "y": 600.0,
+  "radius_m": 40
+ },
+ "medium_tank_seconds_to_centre": {
+  "red": 49,
+  "blue": 48
+ },
+ "second_route_seconds": {
+  "red": 56,
+  "blue": 53
+ },
+ "drivable_percent": 81,
+ "buildings": [
+  {
+   "x": 580.8,
+   "y": 503.3,
+   "width": 12.0,
+   "length": 15.5,
+   "height": 7.8
+  },
+  {
+   "x": 635.3,
+   "y": 517.2,
+   "width": 13.0,
+   "length": 11.9,
+   "height": 9.1
+  },
+  {
+   "x": 670.5,
+   "y": 509.8,
+   "width": 10.6,
+   "length": 9.2,
+   "height": 10.5
+  },
+  {
+   "x": 508.1,
+   "y": 604.2,
+   "width": 15.2,
+   "length": 16.9,
+   "height": 6.9
+  },
+  {
+   "x": 491.9,
+   "y": 579.8,
+   "width": 13.4,
+   "length": 15.8,
+   "height": 5.9
+  },
+  {
+   "x": 529.1,
+   "y": 506.3,
+   "width": 16.3,
+   "length": 15.7,
+   "height": 8.0
+  },
+  {
+   "x": 665.4,
+   "y": 605.7,
+   "width": 9.6,
+   "length": 15.0,
+   "height": 10.8
+  },
+  {
+   "x": 636.6,
+   "y": 599.5,
+   "width": 8.3,
+   "length": 11.3,
+   "height": 7.5
+  },
+  {
+   "x": 674.7,
+   "y": 604.5,
+   "width": 8.4,
+   "length": 13.4,
+   "height": 5.4
+  },
+  {
+   "x": 534.3,
+   "y": 584.9,
+   "width": 8.6,
+   "length": 14.2,
+   "height": 5.1
+  },
+  {
+   "x": 616.1,
+   "y": 534.2,
+   "width": 9.4,
+   "length": 10.4,
+   "height": 8.3
+  },
+  {
+   "x": 529.9,
+   "y": 639.3,
+   "width": 15.0,
+   "length": 11.8,
+   "height": 7.7
+  },
+  {
+   "x": 649.2,
+   "y": 508.0,
+   "width": 9.7,
+   "length": 14.2,
+   "height": 6.1
+  },
+  {
+   "x": 586.8,
+   "y": 632.8,
+   "width": 16.8,
+   "length": 14.8,
+   "height": 9.3
+  },
+  {
+   "x": 533.0,
+   "y": 609.5,
+   "width": 8.1,
+   "length": 12.3,
+   "height": 9.5
+  }
+ ]
+}
