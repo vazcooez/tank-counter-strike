@@ -50,15 +50,39 @@ func _ready() -> void:
 		volume(settings))
 	vol.drag_ended.connect(func(_c: bool) -> void: _save())
 	r.add_child(vol)
+	var r2 := Style.row(v)
+	r2.add_child(Style.label("Mouse speed on foot and in the turret view", 16))
+	var speed := HSlider.new()
+	speed.custom_minimum_size = Vector2(260, 24)
+	speed.size_flags_vertical = SIZE_SHRINK_CENTER
+	speed.min_value = 0.2
+	speed.max_value = 3.0
+	speed.step = 0.05
+	speed.value = settings.get_value("mouse", "speed", 1.0)
+	var shows := Style.label("%.2f" % speed.value, 16)
+	speed.value_changed.connect(func(x: float) -> void:
+		settings.set_value("mouse", "speed", x)
+		shows.text = "%.2f" % x)
+	speed.drag_ended.connect(func(_c: bool) -> void: _save())
+	r2.add_child(speed)
+	r2.add_child(shows)
 	v.add_child(Style.label("Graphics changes count from the next map. Click a key to change it, then press the new key or mouse button.", 14, Color(Style.INK, 0.65)))
-	var g := GridContainer.new()
-	g.columns = 4
-	g.add_theme_constant_override("h_separation", 14)
-	g.add_theme_constant_override("v_separation", 6)
-	v.add_child(g)
+	var columns := Style.row(v, 28)
+	var grids: Array[GridContainer] = []
+	for t: String in Keys.GROUPS:
+		var side := VBoxContainer.new()
+		columns.add_child(side)
+		side.add_child(Style.label(t, 18, Style.GOLD))
+		var g := GridContainer.new()
+		g.columns = 2
+		g.add_theme_constant_override("h_separation", 12)
+		g.add_theme_constant_override("v_separation", 5)
+		side.add_child(g)
+		grids.append(g)
 	for k: Array in Keys.LIST:
+		var g := grids[k[3]]
 		g.add_child(Style.label(k[1], 14))
-		var b := Style.button("", 150, func() -> void:
+		var b := Style.button("", 122, func() -> void:
 			waiting = k[0]
 			key_buttons[k[0]].text = "Press a key...")
 		b.custom_minimum_size.y = 34

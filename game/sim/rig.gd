@@ -17,6 +17,7 @@ func start(at: Transform3D, terrain: Terrain) -> void:
 	driver.alive = true
 	driver.stance = DriverSim.STAND
 	driver.pos = tank.pos
+	driver.vel = Vector3.ZERO
 	inside = true
 	use_time = 0.0
 	use_lock = false
@@ -78,12 +79,15 @@ func _climb_out(terrain: Terrain, tanks: Array) -> void:
 			ok = ok and not (t != tank and t.present and t.covers(p, 0.3))
 		if ok:
 			inside = false
+			driver.vel = Vector3.ZERO
+			driver.jump_lock = true
 			driver.pos = Vector3(p.x, terrain.height(p.x, p.z), p.z)
 			driver.yaw = tank.yaw
+			driver.pitch = 0.0
 			return
 
 func save() -> Array:
-	return [tank.save(), driver.pos, driver.yaw, driver.stance, driver.health, driver.alive, inside, use_time, use_lock]
+	return [tank.save(), driver.pos, driver.yaw, driver.stance, driver.health, driver.alive, inside, use_time, use_lock, driver.vel, driver.jump_lock]
 
 func restore(s: Array, terrain: Terrain) -> void:
 	tank.restore(s[0], terrain)
@@ -95,3 +99,5 @@ func restore(s: Array, terrain: Terrain) -> void:
 	inside = s[6]
 	use_time = s[7]
 	use_lock = s[8]
+	driver.vel = s[9]
+	driver.jump_lock = s[10]

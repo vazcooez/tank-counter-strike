@@ -7,8 +7,9 @@ const RESPAWN_S := 6.0             # only in the warm-up before a match
 const VISION_TICKS := 10
 const REVEAL_S := 3.0
 const REJOIN_MS := 180000
-const PISTOL_TICKS := 8             # shortest time between two pistol shots
-const GRENADE_TICKS := 75           # and between two grenades
+const PISTOL_TICKS := 5             # shortest time between two pistol shots
+const TRAIL := 16                   # how many steps back a shot is judged at most
+const GRENADE_TICKS := 45           # and between two grenades
 const MONEY_CAP := 16000
 const PAY := {"win": 3000, "lose": 2000, "tank": 600, "driver": 400, "part": 150, "repair": 200, "friend": -600}
 
@@ -39,6 +40,8 @@ class Player:
 	var throw_held := false
 	var pistol_wait := 0
 	var throw_wait := 0
+	var heat := 0.0                # how much the last shots have shaken the aim
+	var trail: Array = []          # where this person was in the last half second: [tick, pos, yaw, stance]
 	var loud := 0                  # steps for which a shot gives the person away
 	var sees: Dictionary = {}      # id of an enemy whose tank is seen -> true
 	var men: Dictionary = {}       # id of an enemy whose driver is seen -> true
@@ -816,6 +819,7 @@ func _step_player(p: Player) -> void:
 	p.pistol_wait = maxi(0, p.pistol_wait - 1)
 	p.throw_wait = maxi(0, p.throw_wait - 1)
 	p.loud = maxi(0, p.loud - 1)
+	p.heat = maxf(0.0, p.heat - Defs.PISTOL_CALM * Defs.TICK)
 	if s.alive and s.fire_time >= 0.0:
 		s.fire_time -= Defs.TICK
 		if s.fire_time < 0.0:
@@ -951,7 +955,11 @@ func _reaches(at: Vector3, t: TankSim, part: int) -> bool:
 func _step_people() -> void:
 	for p: Player in players.values():
 		if not p.living() or p.rig.inside:
+			p.trail.clear()
 			continue
+		p.trail.append([tick, p.rig.driver.pos, p.rig.driver.yaw, p.rig.driver.stance])
+		if p.trail.size() > TRAIL:
+			p.trail.pop_front()
 		for t: TankSim in tanks:
 			if t.present and t.pos.distance_squared_to(p.rig.driver.pos) < 36.0 and absf(t.speed()) > 1.0 and t.covers(p.rig.driver.pos, -0.1):
 				if t.team != p.team or config.friendly_fire:
@@ -966,6 +974,8 @@ func _hurt_driver(p: Player, damage: float, why: String, by: int) -> void:
 	if foe and foe != p and foe.team == p.team and not config.friendly_fire:
 		return
 	p.rig.driver.health -= damage
+	if foe and foe != p:
+		_to(p, "hurt", {"dir": (foe.rig.at() - p.rig.driver.pos).normalized()})
 	if by:
 		p.last_hit_by = by
 	if p.rig.driver.health <= 0.0:
@@ -1065,7 +1075,8 @@ func _sees_man(q: Player, p: Player) -> bool:
 func _fire_pistol(p: Player) -> void:
 	var man := p.rig.driver
 	var from := man.eye()
-	var spread: float = [0.009, 0.006, 0.004][man.stance] * (3.0 if man.moving else 1.0)
+	var spread := man.spread(p.heat) * 0.5
+	p.heat = minf(Defs.PISTOL_WILD, p.heat + Defs.PISTOL_KICK)
 	var dir := (p.last.aim - from as Vector3).normalized()
 	if dir == Vector3.ZERO:
 		return
@@ -1082,10 +1093,18 @@ func _fire_pistol(p: Player) -> void:
 			if d < far:
 				far = d
 				on = 2
-	var hit := _man_on_line(p, from, dir, far)
-	if hit:
-		far = (hit.rig.driver.middle() - from).dot(dir)
-		on = 3
+	var hit: Player = null
+	var zone := 0
+	for q: Player in players.values():
+		if q == p or not q.living() or q.rig.inside:
+			continue
+		var was := _was(q, p.last.view)
+		var met := DriverSim.meets(from, dir, far, was[1], was[2], was[3])
+		if met:
+			far = met[0]
+			zone = met[1]
+			hit = q
+			on = 3
 	p.loud = 60
 	for q: Player in players.values():
 		if q.living() and q.team != p.team:
@@ -1094,8 +1113,22 @@ func _fire_pistol(p: Player) -> void:
 		if _sees_man(q, p):
 			net.event.rpc_id(q.peer, "pistol", {"by": p.id, "pos": from, "dir": dir, "far": far, "on": on})
 	if hit:
-		_hurt_driver(hit, 34.0, "pistol", p.id)
-		_to(p, "mg_hit", {})
+		var head := zone == DriverSim.HEAD
+		if hit.team != p.team or config.friendly_fire:
+			_to(p, "mg_hit", {"head": head})
+		_hurt_driver(hit, [22.0, 34.0, 140.0][zone], "pistol, head shot" if head else "pistol", p.id)
+
+## Where q was at the moment the shooter was looking at, so that a shot hits what the shooter saw.
+func _was(q: Player, view: int) -> Array:
+	var back := (tick - view) & 65535
+	var now := [tick, q.rig.driver.pos, q.rig.driver.yaw, q.rig.driver.stance]
+	if back > 60 or q.trail.is_empty():
+		return now
+	var best: Array = q.trail[0]
+	for t: Array in q.trail:
+		if absi(t[0] - (tick - back)) <= absi(best[0] - (tick - back)):
+			best = t
+	return best
 
 func _throw_grenade(p: Player) -> void:
 	var man := p.rig.driver
@@ -1104,7 +1137,7 @@ func _throw_grenade(p: Player) -> void:
 	next_shell += 1
 	g.owner = p.id
 	g.pos = man.eye()
-	g.vel = Grenade.throw(g.pos, p.last.aim, man.stance)
+	g.vel = Grenade.throw((p.last.aim - g.pos as Vector3).normalized(), man.stance, man.vel)
 	grenades.append(g)
 	for q: Player in _reachable():
 		if _sees_man(q, p) or (q.living() and q.rig.at().distance_to(g.pos) < 45.0):
@@ -1363,7 +1396,12 @@ func _step_vision() -> void:
 			(red if p.team == 0 else blue).append(p)
 	for r: Player in red:
 		for b: Player in blue:
+			# people on foot close to each other come around corners quickly: look every other step
+			var close := not r.rig.inside and not b.rig.inside and (r.id + b.id + tick) % 2 == 0 and r.living() and b.living() and r.rig.driver.pos.distance_squared_to(b.rig.driver.pos) < 6400.0
 			if (r.id + b.id * 7 + tick) % VISION_TICKS != 0:
+				if close:
+					_look_man(r, b)
+					_look_man(b, r)
 				continue
 			for pair: Array in [[r, b], [b, r]]:
 				var q: Player = pair[0]
@@ -1393,7 +1431,7 @@ func _send_snapshots() -> void:
 			packed[p.id] = one
 		if p.living() and not p.rig.inside:
 			var one := PackedByteArray()
-			Wire.pack_man(one, p.rig, not p.work.is_empty(), terrain.size)
+			Wire.pack_man(one, p.rig, not p.work.is_empty(), terrain.size, terrain.height(p.rig.driver.pos.x, p.rig.driver.pos.z))
 			men[p.id] = one
 	for p: Player in _reachable():
 		if not p.living() and tick % 30 == 0 and (not by_id.has(p.watch) or not by_id[p.watch].living()):

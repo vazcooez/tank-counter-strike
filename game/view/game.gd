@@ -31,7 +31,17 @@ var cam_focus := Vector3.ZERO
 var lean := Vector3.ZERO
 var aim_point := Vector3.ZERO
 var chosen_shell := Defs.AP
-var stance := 0
+var look_pitch := 0.0                 # first person: how far up the player looks; cam_yaw is the direction
+var look_kick := Vector2.ZERO         # the pistol throws the view up a little, and it comes back
+var turned := Vector2.ZERO            # mouse movement since the last picture
+var eye_high := 1.6
+var on_foot := false
+var weapon := Hands.PISTOL
+var prone := false
+var taps := {}                        # keys just pressed: a very short press must count too, see _pressed
+var hands: Hands
+var under_mark := 0                   # person under the crosshair
+var own_steps := Vector3.INF
 var shake := 0.0
 var bot: Bot
 var was_loaded := true
@@ -163,6 +173,8 @@ func _clear_world() -> void:
 			n.queue_free()
 	world = null
 	hud = null
+	hands = null
+	on_foot = false
 	views.clear()
 	people.clear()
 	engines.clear()
@@ -196,6 +208,9 @@ func _enter() -> void:
 	camera.far = 2600
 	world.add_child(camera)
 	camera.make_current()
+	hands = Hands.new()
+	hands.visible = false
+	camera.add_child(hands)
 	_weather()
 	hud = Hud.new()
 	hud.game = self
@@ -283,7 +298,9 @@ func _sky() -> void:
 	sun.light_color = Color(1, 0.94, 0.84) if not cold else Color(0.95, 0.96, 1)
 	sun.light_energy = 0.75 if wet else 1.1
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = [140, 260, 420][quality]
+	shadow_far = [140, 260, 420][quality]
+	sun.directional_shadow_max_distance = shadow_far
+	sunlight = sun
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if quality == 0 else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun.shadow_blur = 1.2
 	world.add_child(sun)
@@ -295,6 +312,12 @@ func _sky() -> void:
 		_ease(k + 1)
 
 var air: Environment
+var sunlight: DirectionalLight3D
+var shadow_far := 260.0
+## On foot the eye is near the ground: short shadows look sharper there and cost less.
+func _shadow_reach() -> void:
+	sunlight.directional_shadow_max_distance = minf(shadow_far, 80.0) if on_foot else shadow_far
+
 const EASE_STEPS := 4
 ## A PC that cannot keep up gets simpler graphics, one step at a time, instead of a stuck game.
 func _ease(step: int) -> void:
@@ -306,7 +329,8 @@ func _ease(step: int) -> void:
 			port.msaa_3d = Viewport.MSAA_DISABLED
 		2:
 			sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-			sun.directional_shadow_max_distance = minf(sun.directional_shadow_max_distance, 120)
+			shadow_far = minf(shadow_far, 120)
+			_shadow_reach()
 			air.glow_enabled = false
 		3:
 			port.scaling_3d_scale = minf(port.scaling_3d_scale, 0.67)
@@ -333,10 +357,20 @@ func watching() -> bool:
 	return client != null and hud != null and client.ready_to_show
 
 func _input(e: InputEvent) -> void:
-	if not sighting or not watching():
+	if not watching() or not e is InputEventMouseMotion or hud.modal():
 		return
-	if e is InputEventMouseMotion:
-		_steer_sight(-e.relative.x * 0.0020 / zoom_now, -e.relative.y * 0.0020 / zoom_now)
+	var speed: float = settings.get_value("mouse", "speed", 1.0)
+	if sighting:
+		_steer_sight(-e.relative.x * 0.0020 * speed / zoom_now, -e.relative.y * 0.0020 * speed / zoom_now)
+	elif first() and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var by: Vector2 = -e.relative * 0.0022 * speed
+		cam_yaw = wrapf(cam_yaw + by.x, -PI, PI)
+		look_pitch = clampf(look_pitch + by.y, -1.5, 1.5)
+		turned += by
+
+## The player is on foot and sees through the crewman's eyes.
+func first() -> bool:
+	return client.living and not client.rig.inside
 
 func _unhandled_input(e: InputEvent) -> void:
 	if not watching():
@@ -345,9 +379,12 @@ func _unhandled_input(e: InputEvent) -> void:
 		var step := -1 if e.button_index == MOUSE_BUTTON_WHEEL_UP else (1 if e.button_index == MOUSE_BUTTON_WHEEL_DOWN else 0)
 		if sighting:
 			zoom = clampi(zoom - step, 1, most_zoom())
+		elif first():
+			if step:
+				weapon = Hands.PISTOL + Hands.GRENADE - weapon
 		else:
-			cam_goal = clampf(cam_goal * pow(1.15, step), 6.0 if client.living and not client.rig.inside else 14.0, 130.0)
-	if e is InputEventMouseMotion and Keys.down("turn"):
+			cam_goal = clampf(cam_goal * pow(1.15, step), 14.0, 130.0)
+	if e is InputEventMouseMotion and not first() and Keys.down("turn"):
 		cam_yaw -= e.relative.x * 0.005
 		cam_pitch = clampf(cam_pitch + e.relative.y * 0.004, deg_to_rad(18), deg_to_rad(80))
 	if not (e is InputEventMouseButton or e is InputEventKey) or not e.pressed:
@@ -359,10 +396,15 @@ func _unhandled_input(e: InputEvent) -> void:
 	if code == 0:
 		return
 	var o := Keys.on
+	for a: String in ["fire", "smoke", "douse", "shoot", "throw", "jump"]:
+		if code == o[a]:
+			taps[a] = -1
 	if code == o.chat or code == o.team_chat:
 		hud.open_chat(code == o.team_chat)
 	elif code == o.shop:
 		hud.toggle_shop()
+	elif code == o.help:
+		hud.show_keys(not hud.keys_shown())
 	elif not client.living:
 		if code == o.fire or code == o.sight:
 			client.ask("watch", {"step": 1 if code == o.fire else -1})
@@ -375,10 +417,14 @@ func _unhandled_input(e: InputEvent) -> void:
 			chosen_shell = Defs.TUNGSTEN
 		elif code == o.sight:
 			_set_sighting(not sighting)
-	elif code == o.crouch:
-		stance = 0 if stance == 1 else 1
+	elif code == o.weapon1:
+		weapon = Hands.PISTOL
+	elif code == o.weapon2:
+		weapon = Hands.GRENADE
 	elif code == o.prone:
-		stance = 0 if stance == 2 else 2
+		prone = not prone
+	elif code == o.crouch or code == o.jump:
+		prone = false
 
 func _set_sighting(on: bool) -> void:
 	if on == sighting:
@@ -420,7 +466,21 @@ func _process(dt: float) -> void:
 		sides_for = client.round_info.number       # look at the enemy's side when a round begins
 		cam_yaw = me.yaw
 		cam_focus = me.pos
-		stance = 0
+	if first() != on_foot:
+		on_foot = first()
+		taps.clear()
+		hands.visible = on_foot
+		_shadow_reach()
+		if on_foot:                        # look where the turret looked
+			var way := -_turret_basis().z
+			cam_yaw = atan2(-way.x, -way.z)
+			look_pitch = 0.0
+			look_kick = Vector2.ZERO
+			prone = false
+			weapon = Hands.PISTOL
+			hands.out = 0.0
+			own_steps = Vector3.INF
+			eye_high = 1.9
 	if sighting and (not client.living or not rig.inside or hud.modal()):
 		_set_sighting(false)
 	# between two simulation steps, slide along with the tank's speed
@@ -428,6 +488,8 @@ func _process(dt: float) -> void:
 	var ahead := Vector3.ZERO
 	if client.living and rig.inside:
 		ahead = -me.basis.z * me.speed() * part
+	elif client.living:
+		ahead = -client.foot_step * (1.0 - Engine.get_physics_interpolation_fraction())
 	var shown := client.error + ahead if client.living else Vector3.ZERO
 	var at := cam_focus
 	var sight := 0.0
@@ -463,6 +525,8 @@ func _process(dt: float) -> void:
 	sight_map.follow(rig.eye() if client.living else eyes + Vector3.UP * 2.6, sight, dt)
 	team_sight.follow(_team_eyes() if sight > 0.0 else {}, dt)
 	fx.listener = camera.global_position if not sighting else eyes
+	if on_foot:
+		_follow_hands(dt)
 	fx.focus = rig.at() + Vector3.UP * 1.5 if client.living else Vector3.INF
 	var weather := world.get_node_or_null("Weather")
 	if weather:
@@ -488,6 +552,16 @@ func _team_eyes() -> Dictionary:
 			eyes[w.id] = [w.man.eye(), w.man.sight()]
 	return eyes
 
+## Held down, or pressed so briefly that no step of the battle has seen it yet.
+func _pressed(action: String) -> bool:
+	if taps.has(action):
+		if taps[action] < 0:
+			taps[action] = client.seq
+		if client.seq == taps[action]:
+			return true
+		taps.erase(action)
+	return Keys.down(action)
+
 func _command() -> void:
 	var c := Wire.blank_input()
 	c.aim = aim_point
@@ -502,24 +576,23 @@ func _command() -> void:
 		c.throttle = y
 		c.steer = x
 		if not hud.modal():
-			c.fire = Keys.down("fire")
+			c.fire = _pressed("fire")
 			c.mg = Keys.down("mg")
-		c.douse = Keys.down("douse")
-		c.smoke = Keys.down("smoke")
-		stance = 0
+		c.douse = _pressed("douse")
+		c.smoke = _pressed("smoke")
 	else:
 		# on foot the keys follow the camera
 		var way := (Basis(Vector3.UP, cam_yaw) * Vector3(x, 0, -y)).limit_length(1.0)
 		c.throttle = -way.z
 		c.steer = way.x
 		if not hud.modal():
-			c.fire = Keys.down("fire")
-			c.smoke = Keys.down("smoke")
+			var now := _pressed("shoot") and hands.ready_up() and hands.held == weapon
+			c.fire = now and weapon == Hands.PISTOL
+			c.smoke = _pressed("throw") or now and weapon == Hands.GRENADE
 		c.repair = Keys.down("repair")
-		c.sprint = Keys.down("sprint")
-		if c.sprint and way.length() > 0.1:
-			stance = 0
-		c.stance = stance
+		c.walk = Keys.down("walk")
+		c.jump = _pressed("jump")
+		c.stance = DriverSim.PRONE if prone else (DriverSim.CROUCH if Keys.down("crouch") else DriverSim.STAND)
 	client.command = c
 
 func _draw_tanks(dt: float, shown: Vector3) -> void:
@@ -617,12 +690,29 @@ func _show_man(id: int, man: DriverSim, working: bool, dt: float, offset: Vector
 		people[id] = v
 	elif v.fade < 1.0:
 		v.set_fade(minf(1.0, v.fade + dt * 4))
-	if v.follow(man, working, dt, offset):
-		fx.play("step", man.pos, -10)
+	if id == client.my_id:
+		v.only_shadow(on_foot)
+	if v.follow(man, working, dt, maxf(0.0, man.pos.y - client.terrain.height(man.pos.x, man.pos.z)), offset):
+		fx.play("step", man.pos, -10 if id != client.my_id else -16)
+
+func _follow_hands(dt: float) -> void:
+	var man := client.rig.driver
+	var air := absf(man.vel.y) > 0.5
+	hands.follow(dt, weapon, Vector2(man.vel.x, man.vel.z).length(), air, not client.work.is_empty(), turned)
+	turned = Vector2.ZERO
+	look_kick = look_kick.lerp(Vector2.ZERO, 1.0 - exp(-dt * 9.0))
+	if own_steps != Vector3.INF and own_steps.y < -3.0 and not air:
+		fx.play("step", man.pos, -8)         # landing after a jump
+	own_steps = man.vel
+
+## The direction the player looks on foot.
+func look() -> Basis:
+	return Basis(Vector3.UP, cam_yaw + look_kick.x) * Basis(Vector3.RIGHT, clampf(look_pitch + look_kick.y, -1.55, 1.55))
 
 func _camera(dt: float, target: Vector3) -> void:
 	shake = move_toward(shake, 0.0, dt * 2.5)
 	var jolt := Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * shake * shake
+	camera.near = 0.3
 	if sighting:
 		sight_basis = sight_basis.slerp(_turret_basis(), 1.0 - exp(-dt * 18.0)).orthonormalized()
 		zoom = mini(zoom, most_zoom())
@@ -631,8 +721,16 @@ func _camera(dt: float, target: Vector3) -> void:
 		camera.fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(27.5)) / zoom_now))
 		camera.global_transform = Transform3D(sight_basis, _crew_eye() + target - client.rig.at() + jolt * 0.12 / zoom_now)
 		return
+	if first():
+		var man := client.rig.driver
+		eye_high = lerpf(eye_high, DriverSim.TALL[man.stance] * 0.92, 1.0 - exp(-dt * 14.0))
+		var bob := sin(hands.step * TAU * 2.0) * 0.014 * clampf(Vector2(man.vel.x, man.vel.z).length() / DriverSim.RUN, 0.0, 1.0) if absf(man.vel.y) < 0.5 else 0.0
+		camera.fov = 72
+		camera.near = 0.05
+		camera.global_transform = Transform3D(look(), target + Vector3.UP * (eye_high + bob) + jolt * 0.05)
+		return
 	camera.fov = 45
-	cam_dist = lerpf(cam_dist, minf(cam_goal, 30.0) if client.living and not client.rig.inside else cam_goal, minf(1.0, dt * 6))
+	cam_dist = lerpf(cam_dist, cam_goal, minf(1.0, dt * 6))
 	if not hud.typing():
 		cam_yaw += (float(Keys.down("turn_left")) - float(Keys.down("turn_right"))) * dt * 1.6
 	# lean toward the pointer, to look ahead of the tank
@@ -649,9 +747,24 @@ func _camera(dt: float, target: Vector3) -> void:
 
 ## Where the aim marker is on the screen.
 func aim_mark() -> Vector2:
+	if first():
+		return get_viewport().get_visible_rect().size * 0.5
 	return camera.unproject_position(camera.global_position + sight_dir * 1000.0) if sighting else get_viewport().get_mouse_position()
 
 func _aim() -> void:
+	under_mark = 0
+	if first():
+		var eye := client.rig.driver.eye()
+		var way := -look().z
+		aim_point = eye + way * 1000.0
+		var wall := client.terrain.raycast(eye, eye + way * 120.0)
+		var near := eye.distance_to(wall) if wall != Vector3.INF else 120.0
+		for w: GameClient.Walker in client.walkers.values():
+			var met := DriverSim.meets(eye, way, near, w.man.pos, w.man.yaw, w.man.stance)
+			if met:
+				near = met[0]
+				under_mark = w.id
+		return
 	var mark := aim_mark()
 	var from := camera.project_ray_origin(mark)
 	var dir := camera.project_ray_normal(mark)
@@ -733,15 +846,27 @@ func _on_event(kind: String, d: Dictionary) -> void:
 			fx.play_flat("reload", -2)
 			hud.say("%s repaired" % Defs.PART_NAMES[d.part])
 		"pistol":
-			fx.pistol(d.pos, d.dir, d.far, d.on)
+			var own: bool = d.by == client.my_id and on_foot
+			fx.pistol(d.pos, d.dir, d.far, d.on, hands.muzzle() if own else Vector3.INF)
 			if people.has(d.by):
-				people[d.by].shoot(d.dir)
+				people[d.by].shoot()
 		"grenade":
 			fx.grenade(d)
 			if people.has(d.by):
-				people[d.by].throw(d.vel)
+				people[d.by].throw()
+		"my_pistol":
+			hands.shoot()
+			look_kick += Vector2(randf_range(-0.005, 0.005), 0.017)
+			fx.play_flat("pistol", -7)
+			fx.flash(hands.muzzle(), 1.0, 5)
+		"my_throw":
+			hands.throw()
+		"hurt":
+			hud.hurt(d.dir)
 		"mg_hit":
-			hud.mark_hit()
+			hud.mark_hit(d.get("head", false))
+			if on_foot:
+				fx.play_flat("head" if d.get("head", false) else "tick", -8)
 		"pay":
 			hud.paid(d)
 		"own":

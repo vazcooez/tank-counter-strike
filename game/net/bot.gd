@@ -15,6 +15,7 @@ var shopped := -1
 var shots := 0
 var results := {}
 var look := 0.0
+var side := 0.0
 var target := 0                   # the enemy tank this player can shoot at
 var seen := {}                    # event name -> count, for the network test
 
@@ -41,7 +42,7 @@ func _physics_process(dt: float) -> void:
 			return
 		dt *= 2.0
 	var c := client.command
-	for k: String in ["fire", "mg", "use", "repair", "douse", "smoke", "sprint"]:
+	for k: String in ["fire", "mg", "use", "repair", "douse", "smoke", "walk", "jump"]:
 		c[k] = false
 	c.throttle = 0.0
 	c.steer = 0.0
@@ -134,12 +135,19 @@ func _fight(c: Dictionary, foe: TankSim, man: DriverSim, dt: float) -> bool:
 	var here := client.rig.driver.pos
 	if man and man.pos.distance_to(here) < 70.0:
 		c.stance = 1
-		c.aim = man.middle() + Vector3(rng.randfn(0, 0.3), 0, rng.randfn(0, 0.3))
+		c.aim = man.middle() + Vector3(rng.randfn(0, 0.3), rng.randfn(0, 0.2), rng.randfn(0, 0.3))
 		c.fire = rng.randf() < dt * 1.5
 		c.smoke = not c.fire and rng.randf() < dt * 0.2 and man.pos.distance_to(here) > 12.0
+		if c.smoke:
+			c.aim = Grenade.aim_for(client.rig.eye(), man.pos, c.stance)
+		c.steer = side if man.pos.distance_to(here) < 45.0 else 0.0            # step aside now and then
+		if rng.randf() < dt * 1.2:
+			side = [-1.0, 0.0, 1.0].pick_random()
+		if c.steer != 0.0:
+			c.stance = 0
 		return true
 	if foe and foe.pos.distance_to(here) < 30.0 and foe.pos.distance_to(here) > 10.0:
-		c.aim = foe.pos
+		c.aim = Grenade.aim_for(client.rig.eye(), foe.pos, 0)
 		c.smoke = rng.randf() < dt
 		return true
 	return false
@@ -151,7 +159,6 @@ func _on_foot(c: Dictionary, me: TankSim, hurt: int) -> void:
 		if away.length() < 25.0:
 			c.steer = signf(away.x)
 			c.throttle = -signf(away.z)
-			c.sprint = true
 		else:
 			c.stance = 2
 		return
@@ -178,3 +185,4 @@ func _walk(c: Dictionary, to: Vector3) -> void:
 	var way := Vector2(d.x, d.z).normalized()
 	c.steer = way.x
 	c.throttle = -way.y
+	c.aim = client.rig.eye() + Vector3(way.x, 0, way.y) * 50.0

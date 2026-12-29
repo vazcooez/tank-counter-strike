@@ -65,7 +65,7 @@ func _ready() -> void:
 		d.build(k % 2 == 0)
 		for _i in 30:
 			man.pos.x += 0.05 if k == 0 else 0.0
-			d.follow(man, k == 1, 0.033)
+			d.follow(man, k == 1, 0.033, 0.0)
 		if k == 4:
 			d.fall(man.pos, 1.0)
 	cam.look_at_from_position(at + Vector3(-1, 5 + t.height(at.x, at.z), 19), at + Vector3(-1, t.height(at.x, at.z) + 0.8, 8))

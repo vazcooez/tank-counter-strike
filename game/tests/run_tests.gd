@@ -137,6 +137,7 @@ func _init() -> void:
 				ok = ok and s._blocked_points(s.pos, s.yaw, m) == 0
 		check(ok, "%s: all 40 spawn places are clear" % slug)
 	light_tanks()
+	keys_and_people()
 	dark_ground()
 	equipment(t)
 	print("%d checks, %d failed" % [count, failed])
@@ -246,3 +247,24 @@ func light_tanks() -> void:
 	check(most <= 28, "A tank with all equipment is at most 28 drawn parts (now %d)" % most)
 	check(same, "A wreck is mended without building it again, and tanks of a type share their shapes")
 	check(Defs.TANK_IDS.map(func(id: String) -> int: return int(Defs.tank(Defs.TANK_IDS.find(id)).zoom)) == [1, 2, 2, 3], "Turret sights magnify up to 1, 2, 2 and 3 times")
+
+func keys_and_people() -> void:
+	var f := ConfigFile.new()
+	Keys.open(f)
+	Keys.put(f, "throw", KEY_F)              # the same key as the extinguisher in the tank: allowed
+	check(Keys.on.throw == KEY_F and Keys.on.douse == KEY_F, "A tank key and a crew key may be the same")
+	Keys.put(f, "jump", KEY_E)               # E is used everywhere: the two change places
+	check(Keys.on.jump == KEY_E and Keys.on.use == KEY_SPACE, "A key used everywhere is swapped, not doubled")
+	Keys.reset(f)
+	var v := DriverView.new()
+	v.build(true)
+	var d := DriverSim.new()
+	for k in 40:
+		d.pos.x += 0.1
+		v.follow(d, false, 0.033, 0.0)
+	var man := v.man
+	var gap: float = (man.place["hand_R"] as Vector3).distance_to(man.gun.position)
+	check(gap < 0.12, "The right hand holds the pistol while running (%.2f m)" % gap)
+	var feet := minf(man.place["foot_L"].y, man.place["foot_R"].y)
+	check(feet > 0.02 and feet < 0.2, "One foot is on the ground while running (%.2f m)" % feet)
+	v.free()

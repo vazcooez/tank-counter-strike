@@ -263,9 +263,14 @@ func mg(at: Vector3, dir: Vector3, far: float) -> void:
 		burst(at + dir * (far - 0.3), Vector3.UP, 5, 0.6, 0.55, 3, 30, Color(0.5, 0.44, 0.34, 0.6), Color(0.5, 0.45, 0.36, 0))
 
 ## on: 0 nothing, 1 ground or a wall, 2 a tank, 3 a person
-func pistol(at: Vector3, dir: Vector3, far: float, on: int) -> void:
-	var from := at + dir * 0.8
-	far = maxf(0.0, far - 0.8)
+## muzzle: where the player's own pistol is on the screen; its flash and sound were made at once.
+func pistol(at: Vector3, dir: Vector3, far: float, on: int, muzzle_at := Vector3.INF) -> void:
+	var own := muzzle_at != Vector3.INF
+	var end := at + dir * far
+	var from := muzzle_at if own else at + dir * 0.8
+	far = from.distance_to(end) if own else maxf(0.0, far - 0.8)
+	if own and far > 0.5:
+		dir = from.direction_to(end)
 	var m := MeshInstance3D.new()
 	m.mesh = _streak(Vector3(0.025, 0.025, 1.6))
 	m.material_override = tracer_paint()
@@ -273,9 +278,10 @@ func pistol(at: Vector3, dir: Vector3, far: float, on: int) -> void:
 	add_child(m)
 	m.look_at_from_position(from, from + dir, Vector3.UP if absf(dir.y) < 0.99 else Vector3.RIGHT)
 	flying.append([m, dir * 300.0, far / 300.0])
-	flash(from, 1.2, 4)
-	burst(from, dir, 5, 0.1, 0.35, 5, 14, Color(1, 0.8, 0.4, 1), Color(1, 0.3, 0.05, 0), true)
-	play("pistol", at, -2)
+	if not own:
+		flash(from, 1.2, 4)
+		burst(from, dir, 5, 0.1, 0.35, 5, 14, Color(1, 0.8, 0.4, 1), Color(1, 0.3, 0.05, 0), true)
+		play("pistol", at, -2)
 	if on == 1:
 		burst(from + dir * far, Vector3.UP, 5, 0.6, 0.45, 3, 30, Color(0.5, 0.44, 0.34, 0.6), Color(0.5, 0.45, 0.36, 0))
 	elif on == 2:
@@ -287,17 +293,10 @@ func grenade(d: Dictionary) -> void:
 	g.id = d.id
 	g.pos = d.pos
 	g.vel = d.vel
-	var n := MeshInstance3D.new()
-	var ball := SphereMesh.new()
-	ball.radius = 0.09
-	ball.height = 0.24
-	ball.radial_segments = 10
-	ball.rings = 5
-	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(0.13, 0.15, 0.08)
-	m.roughness = 0.6
-	n.mesh = ball
-	n.material_override = m
+	var n: Node3D = load("res://models/grenade.glb").instantiate()
+	for m: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false):
+		Person.paint(m, true)
+	n.scale = Vector3.ONE * 1.5              # a little large, so that it can be seen
 	add_child(n)
 	n.global_position = g.pos
 	grenades[g.id] = [g, n]
@@ -307,7 +306,7 @@ func grenade(d: Dictionary) -> void:
 func step_grenades(dt: float, terrain: Terrain, tanks: Array) -> void:
 	for id: int in grenades.keys():
 		var g: Grenade = grenades[id][0]
-		var n: MeshInstance3D = grenades[id][1]
+		var n: Node3D = grenades[id][1]
 		var before := g.vel
 		g.step(dt, terrain, tanks)
 		if before.y < -2.0 and g.vel.y >= 0.0:
@@ -403,6 +402,10 @@ func make_sounds() -> void:
 	sounds.pistol = _wave(0.3, func(t: float, s: Dictionary) -> float:
 		s.lp = lerpf(s.get("lp", 0.0), noise.randf_range(-1, 1), clampf(0.8 * exp(-t * 25) + 0.08, 0, 1))
 		return s.lp * exp(-t * 20) * 1.5 + sin(TAU * 170 * t) * exp(-t * 40) * 0.5)
+	sounds.tick = _wave(0.08, func(t: float, _s: Dictionary) -> float:
+		return sin(TAU * 1900 * t) * exp(-t * 70) * 0.5)
+	sounds.head = _wave(0.3, func(t: float, _s: Dictionary) -> float:
+		return (sin(TAU * 2150 * t) + 0.6 * sin(TAU * 3380 * t)) * exp(-t * 18) * 0.45)
 	sounds.whiz = _wave(0.5, func(t: float, s: Dictionary) -> float:
 		s.lp = lerpf(s.get("lp", 0.0), noise.randf_range(-1, 1), clampf(0.7 - t * 1.2, 0.05, 1))
 		return s.lp * exp(-pow((t - 0.12) * 11, 2)) * 1.4)

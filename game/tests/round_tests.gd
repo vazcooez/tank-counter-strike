@@ -426,7 +426,7 @@ func _init() -> void:
 	check(p(4).tank.hp == whole, "Pistol shots never run out, and do nothing to a tank")
 	on_foot(2, 300, 335)
 	place(4, 500, 475)
-	run(0.1, {1: {"smoke": true, "aim": p(4).tank.pos + Vector3(-2.2, 0, 0)}})
+	run(0.1, {1: {"smoke": true, "aim": Grenade.aim_for(p(1).rig.eye(), p(4).tank.pos + Vector3(-2.2, 0, 1.5), 0)}})
 	check(s.grenades.size() == 1, "G on foot throws a grenade")
 	run(2.0, {1: {"smoke": true}})
 	check(s.grenades.size() == 1 and p(4).tank.hp == whole, "One press is one grenade, and it has a fuse")
@@ -434,7 +434,7 @@ func _init() -> void:
 	check(s.grenades.is_empty() and p(4).tank.hp != whole and p(4).tank.alive and p(4).living(), "Beside a tank it damages outside parts, and never the crew inside")
 	place(4, 700, 740)
 	on_foot(4, 500, 470)
-	run(0.1, {1: {"smoke": true, "aim": p(4).rig.driver.pos}})
+	run(0.1, {1: {"smoke": true, "aim": Grenade.aim_for(p(1).rig.eye(), p(4).rig.driver.pos, 0)}})
 	run(4.0)
 	check(not p(4).living() and p(1).living(), "A grenade at the feet kills, and the thrower at 30 m is safe")
 	server(1, 1)
@@ -448,11 +448,11 @@ func _init() -> void:
 	for far: float in [3.0, 12.0, 30.0, 60.0]:
 		var g := Grenade.new()
 		g.pos = Vector3(200, 1.6, 200)
-		g.vel = Grenade.throw(g.pos, Vector3(200 + far, 0, 200), 0)
+		g.vel = Grenade.throw((Grenade.aim_for(g.pos, Vector3(200 + far, 0, 200), 0) - g.pos).normalized(), 0)
 		while g.pos.y > 0.1:
 			g.step(Defs.TICK, s.terrain, [])
-		land = land and absf(g.pos.x - 200 - minf(far, 36.0)) < 1.5
-	check(land, "Grenades land where they are aimed, up to 35 m")
+		land = land and absf(g.pos.x - 200 - minf(far, 41.0)) < 2.0
+	check(land, "Grenades land where they are aimed, up to about 40 m")
 
 	print("Ground the team sees")
 	var hills := Terrain.load_map("farmland")
@@ -484,6 +484,49 @@ func _init() -> void:
 	team._work(2, Vector3.ZERO, 0.0)
 	check(both > cells.size() and team.lit.count(255) == 0, "Two see more than one, and nothing stays bright when they are gone")
 	team.free()
+
+	print("First person")
+	server(2, 2)
+	to_round()
+	for k in range(1, 5):
+		on_foot(k, 500 + k * 40, 500 + (k % 2) * 300)
+	on_foot(1, 500, 500)
+	on_foot(3, 500, 480)
+	var gone := p(1).rig.driver.pos
+	run(1.0, {1: {"throttle": 1.0}})
+	var ran := gone.z - p(1).rig.driver.pos.z
+	run(0.5)
+	gone = p(1).rig.driver.pos
+	run(1.0, {1: {"throttle": -1.0, "walk": true}})
+	check(absf(ran - DriverSim.RUN) < 0.5 and absf(p(1).rig.driver.pos.z - gone.z - DriverSim.SLOW[0]) < 0.5, "People run 5 m in a second, or walk 2.4 m quietly")
+	on_foot(1, 500, 500)
+	run(0.1)
+	var top := 0.0
+	var jumps := 0
+	for k in 60:
+		var before := p(1).rig.driver.pos.y
+		run(Defs.TICK, {1: {"jump": true}})
+		top = maxf(top, p(1).rig.driver.pos.y)
+		jumps += int(before == 0.0 and p(1).rig.driver.pos.y > 0.0)
+	check(top > 0.75 and top < 1.1 and jumps == 1 and p(1).rig.driver.pos.y == 0.0, "A jump is almost 1 m high, one for each press")
+	var line := func(at: Vector3, how: int) -> Array: return DriverSim.meets(Vector3(0, 1.6, 0), (at - Vector3(0, 1.6, 0)).normalized(), 100.0, Vector3(0, 0, -20), PI / 2, how)
+	check(line.call(Vector3(0, 1.65, -20), 0)[1] == DriverSim.HEAD and line.call(Vector3(0, 1.1, -20), 0)[1] == DriverSim.BODY and line.call(Vector3(0, 0.4, -20), 0)[1] == DriverSim.LEGS, "Head, body and legs are told apart")
+	check(line.call(Vector3(0, 1.65, -20), 1).is_empty() and line.call(Vector3(0.6, 1.1, -20), 0).is_empty() and line.call(Vector3(-1.65, 0.2, -20), 2)[1] == DriverSim.HEAD, "Crouching ducks under a shot at the head")
+	p(3).rig.driver.health = 100.0
+	run(0.2, {1: {"stance": 2}})
+	run(0.1, {1: {"stance": 2, "fire": true, "aim": p(3).rig.driver.pos + Vector3.UP * 1.65}})
+	check(not p(3).living(), "A shot in the head kills at once")
+	server(1, 1)
+	to_round()
+	on_foot(1, 500, 500)
+	on_foot(2, 490, 480)
+	run(0.4, {2: {"steer": 1.0}, 1: {"stance": 2}})
+	var saw := s.tick - 8
+	var where: Vector3 = s._was(p(2), saw)[1]
+	check(p(2).rig.driver.pos.distance_to(where) > 0.8, "The server remembers where people were")
+	p(1).fire_held = false
+	run(Defs.TICK, {2: {"steer": 1.0}, 1: {"stance": 2, "fire": true, "view": saw + 1, "aim": where + Vector3(0.17, 1.1, 0)}})
+	check(p(2).rig.driver.health < 100.0, "A shot hits what the shooter saw, in spite of the delay")
 
 	print("Versions")
 	check("network version %d" % Defs.PROTOCOL in Defs.version(), "The game knows its network version")
