@@ -1,7 +1,7 @@
 class_name Defs
 ## Shared constants and tank data. The server and every client must agree on these.
 
-const PROTOCOL := 3
+const PROTOCOL := 4
 
 ## Such as "v0.2.30, network version 3". Games with the same network version can play together.
 static func version() -> String:
@@ -37,8 +37,11 @@ const FIRE_S := 15.0
 const SWITCH_S := 2.0                # climbing in or out
 const MG_TICKS := 3                  # one round every 3 steps, 600 a minute
 const MG_RANGE := 450.0
-const FOOT_SIGHT := 150.0
+const FOOT_SIGHT := 250.0
 const PISTOL_RANGE := 100.0
+const PISTOL_KICK := 0.011          # what each shot adds to the spread
+const PISTOL_WILD := 0.05           # the most it adds up to
+const PISTOL_CALM := 0.05           # how much of it goes away in a second
 const SMOKE_S := 15.0
 const SMOKE_R := 8.0
 const ZONE_R := 60.0                 # tanks stay this near their spawn in the buy phase

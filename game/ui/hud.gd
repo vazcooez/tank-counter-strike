@@ -12,6 +12,12 @@ var pings: Array = []               # heard shots on the map: [pos, time left]
 var spots: Array = []               # enemies teammates see, roughly: [Vector2, time left]
 var ghosts: Dictionary = {}         # id -> [pos, team, time left]: where an enemy was last seen
 var hit_mark := 0.0
+var head_mark := false              # the last hit was in the head
+var pains: Array = []               # where the player was hurt from: [direction, time left]
+var hurt_flash := 0.0
+var weapon_shown := 0.0             # time left to show the weapon bar brightly
+var last_weapon := 1
+var clear_view := {}                # id -> [time of the check, nothing in between]
 var map_image: ImageTexture
 var picture: TankPicture
 var font: Font
@@ -158,8 +164,20 @@ func intel(d: Dictionary) -> void:
 	for p: Vector2 in d.noises:
 		pings.append([Vector3(p.x, 0, p.y), 1.5])
 
-func mark_hit() -> void:
-	hit_mark = 0.25
+func mark_hit(head := false) -> void:
+	hit_mark = 0.3 if head else 0.2
+	head_mark = head
+
+func hurt(dir: Vector3) -> void:
+	pains.append([dir, 1.6])
+	hurt_flash = 0.35
+
+func keys_shown() -> bool:
+	return game.settings.get_value("player", "show_keys", true)
+
+func show_keys(on: bool) -> void:
+	game.settings.set_value("player", "show_keys", on)
+	game.settings.save(game.SETTINGS)
 
 func killed(d: Dictionary) -> void:
 	var r: Dictionary = game.client.roster
@@ -208,6 +226,7 @@ func hit(d: Dictionary) -> void:
 	var parts := ", ".join(names)
 	if d.mine:
 		hit_mark = 0.25
+		head_mark = false
 		match int(d.result):
 			Defs.HIT_PIERCED: _center("Pierced" + (": " + parts if parts else ""), Style.GOLD)
 			Defs.HIT_RICOCHET: _center("Ricochet", Color(0.75, 0.78, 0.8))
@@ -239,6 +258,9 @@ func _process(dt: float) -> void:
 	_age(talk, dt)
 	_age(pings, dt)
 	_age(spots, dt)
+	_age(pains, dt)
+	hurt_flash = maxf(0, hurt_flash - dt)
+	weapon_shown = maxf(0, weapon_shown - dt)
 	center[2] = maxf(0, center[2] - dt)
 	pay_text[2] = maxf(0, pay_text[2] - dt)
 	hit_mark = maxf(0, hit_mark - dt)
@@ -262,7 +284,7 @@ func _process(dt: float) -> void:
 	chat_box.size = Vector2(420, 40)
 	var want := Input.MOUSE_MODE_VISIBLE
 	if not modal() and c.living:
-		want = Input.MOUSE_MODE_CAPTURED if game.sighting else Input.MOUSE_MODE_HIDDEN
+		want = Input.MOUSE_MODE_CAPTURED if game.sighting or game.first() else Input.MOUSE_MODE_HIDDEN
 	if Input.mouse_mode != want:
 		Input.mouse_mode = want
 	queue_redraw()
@@ -296,6 +318,7 @@ func _draw() -> void:
 		_watching(c)
 	_score(c)
 	_money(c)
+	_controls(c)
 	var y := 40.0
 	for f: Array in feed:
 		_text(Vector2(24, y), f[0], 16, Color(f[1], minf(1, f[2])))
@@ -345,14 +368,26 @@ func _ring(at: Vector2, k: float, text: String) -> void:
 
 func _on_foot(c: GameClient) -> void:
 	var man := c.rig.driver
-	var o := Vector2(24, size.y - 104)
-	draw_rect(Rect2(o, Vector2(330, 80)), PANEL)
-	_text(o + Vector2(14, 28), "On foot, %s" % ["standing", "crouching", "lying down"][man.stance], 17)
-	draw_rect(Rect2(o + Vector2(14, 44), Vector2(300, 14)), Color(0, 0, 0, 0.5))
-	draw_rect(Rect2(o + Vector2(14, 44), Vector2(300 * man.health / 100.0, 14)), Style.GOOD if man.health > 50 else Style.BAD)
-	_text(o + Vector2(14, 75), "Health", 12, Color(INK, 0.6))
-	_text(o + Vector2(0, -34), "%s: pistol, up to %d m" % [Keys.title("fire"), Defs.PISTOL_RANGE], 15)
-	_text(o + Vector2(0, -12), "%s: grenade, up to %d m" % [Keys.title("smoke"), Grenade.REACH[man.stance]], 15)
+	if hurt_flash > 0.0:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.7, 0.05, 0.03, hurt_flash * 0.7))
+	var o := Vector2(24, size.y - 80)
+	draw_rect(Rect2(o, Vector2(230, 56)), PANEL)
+	var col := INK if man.health > 50 else (Style.WARN if man.health > 25 else Style.BAD)
+	draw_rect(Rect2(o + Vector2(17, 16), Vector2(7, 23)), col)
+	draw_rect(Rect2(o + Vector2(9, 24), Vector2(23, 7)), col)
+	_text(o + Vector2(42, 40), str(ceili(man.health)), 32, col)
+	_text(o + Vector2(108, 22), ["Standing", "Crouching", "Lying down"][man.stance], 13, Color(INK, 0.7))
+	draw_rect(Rect2(o + Vector2(108, 32), Vector2(108, 9)), Color(0, 0, 0, 0.5))
+	draw_rect(Rect2(o + Vector2(108, 32), Vector2(108 * man.health / 100.0, 9)), col)
+	if game.weapon != last_weapon:
+		last_weapon = game.weapon
+		weapon_shown = 2.0
+	for i in 2:                           # both weapons, never empty
+		var r := Rect2(size.x * 0.5 - 176 + i * 180, size.y - 74, 172, 46)
+		var on: bool = game.weapon == i + 1
+		draw_rect(r, Color(0.32, 0.33, 0.2, 0.85) if on else PANEL)
+		_text(r.position + Vector2(10, 29), "%s  %s" % [Keys.title("weapon%d" % (i + 1)), ["Pistol", "Grenade"][i]], 15, INK if on else Color(INK, 0.6))
+		_text(r.position + Vector2(0, 31), "no limit", 12, Color(INK, 0.55), HORIZONTAL_ALIGNMENT_RIGHT, 162)
 	_foot_marks(man)
 	var tanks: Array = [c.me] if c.me.alive else []
 	for t: TankSim in tanks:
@@ -393,12 +428,24 @@ func _names() -> void:
 		if game.sighting and mine or not (mine or c.remotes.has(id)):
 			continue
 		var s: TankSim = c.me if mine else c.remotes[id].sim
-		if s.alive:
+		if s.alive and not _hidden(id, s.team, s.pos + Vector3.UP * 1.8):
 			_tag(game.views[id].position, client_name(id), s.team, 15, s.spec.hull[2] * 0.7, 3.0)
 	for id: int in game.people:
 		if id != c.my_id:
 			var r: Dictionary = c.roster.get(id, {})
+			if game.first() and r.get("team", 0) != c.view_team():
+				continue                    # an enemy's name shows only under the crosshair
 			_tag(game.people[id].position, r.get("name", ""), r.get("team", 0), 13, 0.3, 1.9)
+
+## In first person a name must not give away an enemy tank behind a hill or a house.
+func _hidden(id: int, team: int, at: Vector3) -> bool:
+	var c: GameClient = game.client
+	if not game.first() or team == c.view_team():
+		return false
+	var now := Time.get_ticks_msec()
+	if not clear_view.has(id) or now - clear_view[id][0] > 200:
+		clear_view[id] = [now, c.terrain.line_of_sight(c.rig.driver.eye(), at)]
+	return not clear_view[id][1]
 
 func client_name(id: int) -> String:
 	return game.client.roster.get(id, {}).get("name", "")
@@ -424,9 +471,9 @@ func _sight_frame() -> void:
 func _hit_mark(at: Vector2) -> void:
 	if hit_mark > 0:
 		for d: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
-			draw_line(at + d * 7, at + d * 15, Color.WHITE, 2.5, true)
+			draw_line(at + d * 7, at + d * 15, Color(1, 0.25, 0.15) if head_mark else Color.WHITE, 3.5 if head_mark else 2.5, true)
 
-## On foot: a small cross for the pistol, and a warning at every grenade close by.
+## On foot: the crosshair, where the pain came from, and a warning at every grenade close by.
 func _foot_marks(man: DriverSim) -> void:
 	for g: Array in game.fx.grenades.values():
 		var at: Vector3 = g[0].pos
@@ -436,15 +483,25 @@ func _foot_marks(man: DriverSim) -> void:
 			_text(s + Vector2(-60, -18), "Grenade", 15, Style.BAD, HORIZONTAL_ALIGNMENT_CENTER, 120)
 	if modal():
 		return
-	var mouse: Vector2 = game.aim_mark()
-	var far: float = game.aim_point.distance_to(man.eye())
-	var col := INK if far < Defs.PISTOL_RANGE else Color(0.95, 0.6, 0.3)
-	for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
-		draw_line(mouse + d * 5, mouse + d * 13, Color(0, 0, 0, 0.5), 4)
-		draw_line(mouse + d * 5, mouse + d * 13, col, 2)
-	draw_circle(mouse, 1.6, col)
-	_text(mouse + Vector2(-100, 36), "%d m" % roundi(far), 14, col, HORIZONTAL_ALIGNMENT_CENTER, 200)
-	_hit_mark(mouse)
+	var mid := size * 0.5
+	for p: Array in pains:                # a red arc toward the one who hurt us
+		var way: Vector3 = Basis(Vector3.UP, -game.cam_yaw) * p[0]
+		var turn := atan2(way.x, -way.z) - PI / 2
+		draw_arc(mid, 110, turn - 0.4, turn + 0.4, 20, Color(0.9, 0.12, 0.06, minf(0.85, p[1])), 12, true)
+	if game.hands.busy > 0.0:
+		return
+	var r: Dictionary = game.client.roster.get(game.under_mark, {})
+	if r and r.team != game.client.view_team():
+		_text(mid + Vector2(-150, 74), r.get("name", ""), 16, Style.team(r.get("team", 0)), HORIZONTAL_ALIGNMENT_CENTER, 300)
+	if game.weapon == Hands.PISTOL:       # it opens as far as a shot may stray
+		var gap: float = 3.0 + tan(man.spread(game.client.heat)) * mid.y / tan(deg_to_rad(game.camera.fov * 0.5))
+		for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+			draw_line(mid + d * (gap - 1), mid + d * (gap + 9), Color(0, 0, 0, 0.6), 4)
+			draw_line(mid + d * gap, mid + d * (gap + 8), Color(0.45, 1.0, 0.45), 2)
+	else:
+		draw_circle(mid, 3.5, Color(0, 0, 0, 0.6))
+		draw_circle(mid, 2, Color(0.45, 1.0, 0.45))
+	_hit_mark(mid)
 
 func _aim_marks(me: TankSim) -> void:
 	var mouse: Vector2 = game.aim_mark()
@@ -595,3 +652,33 @@ func _scoreboard(c: GameClient) -> void:
 	var rest := c.roster.values().filter(func(r: Dictionary) -> bool: return not r.active).map(func(r: Dictionary) -> String: return "%s (%s)" % [r.name, "watching" if r.team == 2 else "queue %d" % r.line])
 	if rest:
 		_text(o + Vector2(20, tall - 14), ", ".join(rest).left(170), 14, Color(INK, 0.7))
+
+## The keys that matter now: for the tank while inside, for the crewman on foot.
+func _controls(c: GameClient) -> void:
+	if modal() or not (c.living and keys_shown()) or (Keys.down("scores") and not typing()):
+		return
+	var t := func(a: String) -> String: return Keys.title(a)
+	var walk: Array = ["forward", "left", "back", "right"].map(func(a: String) -> String: return Keys.title(a))
+	var rows := []
+	if c.rig.inside:
+		rows = [[" ".join(walk), "Drive and turn"], ["Mouse", "Aim"], [t.call("fire"), "Main gun"], [t.call("mg"), "Machine gun"], [t.call("sight"), "Turret view"],
+			["%s %s %s" % [t.call("shell1"), t.call("shell2"), t.call("shell3")], "Shell type"], [t.call("smoke"), "Smoke"], [t.call("douse"), "Extinguisher"],
+			["Wheel", "Zoom"], [t.call("shop"), "Shop"], ["Hold " + t.call("use"), "Climb out"]]
+	else:
+		rows = [[" ".join(walk), "Run"], ["Mouse", "Look around"], [t.call("shoot"), "Shoot or throw"], ["%s %s, wheel" % [t.call("weapon1"), t.call("weapon2")], "Pistol, grenade"],
+			[t.call("throw"), "Throw at once"], [t.call("jump"), "Jump"], ["Hold " + t.call("crouch"), "Crouch"], [t.call("prone"), "Lie down"], ["Hold " + t.call("walk"), "Walk quietly"],
+			["Hold " + t.call("repair"), "Repair"], ["Hold " + t.call("use"), "Climb in"]]
+	rows.append([t.call("scores"), "Scoreboard"])
+	rows.append(["Esc", "Menu, settings"])
+	var step := 20.0
+	var o := Vector2(size.x - 264, 84)
+	if o.y + rows.size() * step + 56 > size.y - 304:       # a low window: keep clear of the money and the map
+		step = maxf(15.0, (size.y - 304 - 56 - o.y) / rows.size())
+	var px := 14 if step > 17.0 else 12
+	draw_rect(Rect2(o, Vector2(240, rows.size() * step + 52)), Color(PANEL, PANEL.a * 0.8))
+	_text(o + Vector2(12, 23), "Tank keys" if c.rig.inside else "Crew keys", 16, Style.GOLD)
+	for i in rows.size():
+		var y := o.y + 44 + i * step
+		_text(Vector2(o.x + 12, y), rows[i][0], px, Color.WHITE)
+		_text(Vector2(o.x + 118, y), rows[i][1], px, Color(INK, 0.85))
+	_text(o + Vector2(12, 46 + rows.size() * step), "%s: hide this" % t.call("help"), 12, Color(INK, 0.6))

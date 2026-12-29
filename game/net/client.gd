@@ -57,6 +57,12 @@ var error := Vector3.ZERO           # gap between shown and true position, faded
 var command := Wire.blank_input()
 var server_tick := 0
 var view_tick := 0.0
+var foot_step := Vector3.ZERO       # how far the last step moved the person, to glide between steps
+var fire_held := false
+var throw_held := false
+var pistol_wait := 0
+var throw_wait := 0
+var heat := 0.0
 var corrections := 0.0              # largest recent correction, for the network test
 var got_bytes := 0
 
@@ -259,6 +265,7 @@ func _physics_process(_dt: float) -> void:
 	seq += 1
 	var i := command.duplicate()
 	i.seq = seq
+	i.view = server_tick if practice else roundi(view_tick)
 	Wire.quantize(i)
 	pending.append(i)
 	if pending.size() > (3 if practice else 60):
@@ -267,13 +274,32 @@ func _physics_process(_dt: float) -> void:
 		if seq % 2 == 0:                    # two steps in one message
 			_send_input()
 		return
+	var from := rig.driver.pos
 	var did := rig.step(i, Defs.TICK, terrain, _others())
+	foot_step = rig.driver.pos - from
+	_weapons(i)
 	if did & Rig.FIRED:
 		happened.emit("my_shot", {})
 	if did & Rig.MG:
 		happened.emit("my_mg", {})
 	_send_input()
 	error *= 0.8
+
+## The server decides what a shot does. This tells our own hands and ears at once.
+func _weapons(i: Dictionary) -> void:
+	pistol_wait = maxi(0, pistol_wait - 1)
+	throw_wait = maxi(0, throw_wait - 1)
+	heat = maxf(0.0, heat - Defs.PISTOL_CALM * Defs.TICK)
+	if not rig.inside and rig.driver.alive and not rig.safe:
+		if i.fire and not fire_held and pistol_wait == 0:
+			pistol_wait = GameServer.PISTOL_TICKS
+			heat = minf(Defs.PISTOL_WILD, heat + Defs.PISTOL_KICK)
+			happened.emit("my_pistol", {})
+		if i.smoke and not throw_held and throw_wait == 0:
+			throw_wait = GameServer.GRENADE_TICKS
+			happened.emit("my_throw", {})
+	fire_held = i.fire
+	throw_held = i.smoke
 
 func _send_input() -> void:
 	if peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
@@ -294,7 +320,8 @@ func _process(dt: float) -> void:
 		var f := _around(w.frames)
 		w.man.pos.x = lerpf(f[0].x, f[1].x, f[2])
 		w.man.pos.z = lerpf(f[0].z, f[1].z, f[2])
-		w.man.pos.y = terrain.height(w.man.pos.x, w.man.pos.z)
+		w.man.pos.y = terrain.height(w.man.pos.x, w.man.pos.z) + lerpf(f[0].lift, f[1].lift, f[2])
+		w.man.pitch = lerpf(f[0].pitch, f[1].pitch, f[2])
 		w.man.yaw = lerp_angle(f[0].yaw, f[1].yaw, f[2])
 		w.man.stance = f[1].stance
 		w.man.moving = f[1].moving

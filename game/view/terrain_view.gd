@@ -3,6 +3,7 @@ extends Node3D
 ## Ground mesh, forests and buildings for one map.
 
 const CHUNK := 64
+const TREE_FAR := 200.0             # from here on a group of trees is drawn in a simple form
 var material: ShaderMaterial
 var terrain: Terrain
 var _bush: Dictionary = {}         # cell -> [multimesh, index]
@@ -109,11 +110,12 @@ func _blob(st: SurfaceTool, at: Vector3, radius: Vector3, tone: Color, rings: in
 				st.set_normal(((p - at) / radius).normalized())
 				st.add_vertex(p)
 
-func _tree_mesh(conifer: bool, snow: bool) -> ArrayMesh:
+## far: the same tree with a tenth of the triangles.
+func _tree_mesh(conifer: bool, snow: bool, far := false) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var bark := Color(0.17, 0.12, 0.08, 0.0)      # alpha 0 = not a leaf
-	for s in 5:
+	for s in 0 if far else 5:
 		var a := TAU * s / 5
 		var b := TAU * (s + 1) / 5
 		var q := [Vector3(cos(a) * 0.24, -0.6, sin(a) * 0.24), Vector3(cos(b) * 0.24, -0.6, sin(b) * 0.24), Vector3(cos(b) * 0.12, 4, sin(b) * 0.12), Vector3(cos(a) * 0.12, 4, sin(a) * 0.12)]
@@ -123,19 +125,22 @@ func _tree_mesh(conifer: bool, snow: bool) -> ArrayMesh:
 			st.add_vertex(q[v])
 	if conifer:
 		var green := Color(0.62, 0.68, 0.70) if snow else Color(0.10, 0.18, 0.09)
-		for layer in 5:
+		var sides := 5 if far else 9
+		for layer in range(0, 5, 2 if far else 1):
 			var y0 := 1.2 + layer * 1.5
 			var r0 := 2.1 - layer * 0.38
-			for s in 9:
-				var a := TAU * s / 9 + layer
-				var b := TAU * (s + 1) / 9 + layer
+			for s in sides:
+				var a := TAU * s / sides + layer
+				var b := TAU * (s + 1) / sides + layer
 				var ra := r0 * rng.randf_range(0.8, 1.15)
-				var tri := [Vector3(cos(a) * ra, y0 - 0.25, sin(a) * ra), Vector3(0, y0 + 2.5, 0), Vector3(cos(b) * r0, y0, sin(b) * r0)]
+				var tri := [Vector3(cos(a) * ra, y0 - 0.25, sin(a) * ra), Vector3(0, y0 + (3.6 if far and layer < 4 else 2.5), 0), Vector3(cos(b) * r0, y0, sin(b) * r0)]
 				for v in 3:
 					var k := 1.15 if v == 1 else rng.randf_range(0.6, 0.85)
 					st.set_color(Color(green.r * k, green.g * k, green.b * k, 1.0))
 					st.set_normal(Vector3(cos((a + b) / 2), 0.8, sin((a + b) / 2)).normalized())
 					st.add_vertex(tri[v])
+	elif far:
+		_blob(st, Vector3(0, 4.7, 0), Vector3(2.35, 2.2, 2.35), Color(0.20, 0.27, 0.10), 4, 6)
 	else:
 		var green := Color(0.20, 0.27, 0.10)
 		_blob(st, Vector3(0, 5.2, 0), Vector3(1.9, 1.8, 1.9), green, 6, 9)
@@ -151,6 +156,7 @@ func _trees() -> void:
 	var conifer := terrain.slug in CONIFER
 	var snow := terrain.slug == "frozen_lake"
 	var meshes := [_tree_mesh(conifer, snow), _tree_mesh(conifer, snow)]
+	var simple := _tree_mesh(conifer, snow, true)
 	var spots: Dictionary = {}         # [chunk, variant] -> transforms
 	var gap := 5.6
 	var n := int(terrain.size / gap)
@@ -178,16 +184,26 @@ func _trees() -> void:
 				spots[key] = []
 			spots[key].append(t)
 	for key: Array in spots:
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_colors = false
-		mm.mesh = meshes[key[2]]
-		mm.instance_count = spots[key].size()
-		for i in mm.instance_count:
-			mm.set_instance_transform(i, spots[key][i])
-		var node := MultiMeshInstance3D.new()
-		node.multimesh = mm
-		add_child(node)
+		var low := INF                 # both forms get the same box, so that they change places exactly
+		var high := -INF
+		for t: Transform3D in spots[key]:
+			low = minf(low, t.origin.y)
+			high = maxf(high, t.origin.y + 11.0)
+		for far: bool in [false, true]:
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = simple if far else meshes[key[2]]
+			mm.instance_count = spots[key].size()
+			for i in mm.instance_count:
+				mm.set_instance_transform(i, spots[key][i])
+			var node := MultiMeshInstance3D.new()
+			node.multimesh = mm
+			node.custom_aabb = AABB(Vector3(key[0] * 125.0 - 3.0, low, key[1] * 125.0 - 3.0), Vector3(131, high - low, 131))
+			if far:
+				node.visibility_range_begin = TREE_FAR
+			else:
+				node.visibility_range_end = TREE_FAR
+			add_child(node)
 
 func _bushes() -> void:
 	var st := SurfaceTool.new()

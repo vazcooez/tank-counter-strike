@@ -33,17 +33,29 @@ A MATCH
 - The map turns with your tank: up is where your tank points. N marks north.
 
 CONTROLS (change them under Settings)
-W A S D       drive or walk          E (hold)     leave or enter the tank
-Mouse         aim                    R (hold)     repair, on foot
-Left click    main gun; pistol       Shift        sprint, on foot
-Space         machine gun            C / Z        crouch / lie down, on foot
-Right click   turret view            F / G        fire extinguisher / smoke; grenade, on foot
-1 2 3         shell type             B            shop
-Wheel         zoom                   Tab          scoreboard
-Arrow keys or middle drag: turn the camera
+The keys that matter now are shown on the right side of the screen, for the tank or for the crewman. F1 hides them.
+
+Everywhere
+W A S D       drive or run           E (hold)     leave or enter the tank
+B             shop                   Tab          scoreboard
+Y / U         chat to all / to team  Esc          menu: tank, team, settings, leave
+
+In the tank, seen from above
+Mouse         aim                    Left click   main gun
+Space         machine gun            Right click  turret view
+1 2 3         shell type             F / G        fire extinguisher / smoke
+Wheel         zoom                   Arrow keys or middle drag: turn the camera
 Turret view: you stand on the turret and look straight along the gun. Move the mouse to turn the turret.
   The wheel magnifies, as far as the tank's sight allows: Kestrel 1x, Drover and Bulwark 2x, Thornback 3x.
-Y / U         chat to all / to team  Esc          menu: tank, team, settings, leave
+
+On foot, seen through the crewman's eyes
+Mouse         look around            Left click   shoot, or throw the grenade you hold
+1 2 or wheel  pistol, grenade        G            throw a grenade at once
+Space         jump                   Ctrl (hold)  crouch
+Z             lie down               Shift (hold) walk quietly
+R (hold)      repair
+Stand still or crouch to shoot straight: the crosshair opens while you run, jump or shoot fast.
+A pistol hit in the head kills at once. Running can be heard; walking and crawling cannot.
 
 YOUR OWN SERVER
 A server started with "Start server.bat" or on Linux writes server.cfg beside the program: name, password,
