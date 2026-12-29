@@ -6,6 +6,7 @@ static var _puff: Texture2D
 var focus := Vector3.INF           # the player, for shells passing close
 static var _curve: Curve
 var tracers: Dictionary = {}       # shell id -> {node, pos, vel}
+var grenades: Dictionary = {}      # id -> [Grenade, node]
 var craters: Array[Decal] = []
 var sounds: Dictionary = {}
 var listener := Vector3.ZERO
@@ -180,8 +181,11 @@ func impact(d: Dictionary) -> void:
 		else:
 			tracers[d.id].pos = at
 			tracers[d.id].vel = d.vel
+	if grenades.has(d.id):
+		grenades[d.id][1].queue_free()
+		grenades.erase(d.id)
 	if d.he:
-		explosion(at, 0.8)
+		explosion(at, 0.4 if d.get("grenade", false) else 0.8)
 		return
 	match d.result:
 		Defs.HIT_GROUND:
@@ -257,6 +261,62 @@ func mg(at: Vector3, dir: Vector3, far: float) -> void:
 	play("mg", at, 0)
 	if far < Defs.MG_RANGE:
 		burst(at + dir * (far - 0.3), Vector3.UP, 5, 0.6, 0.55, 3, 30, Color(0.5, 0.44, 0.34, 0.6), Color(0.5, 0.45, 0.36, 0))
+
+## on: 0 nothing, 1 ground or a wall, 2 a tank, 3 a person
+func pistol(at: Vector3, dir: Vector3, far: float, on: int) -> void:
+	var from := at + dir * 0.8
+	far = maxf(0.0, far - 0.8)
+	var m := MeshInstance3D.new()
+	m.mesh = _streak(Vector3(0.025, 0.025, 1.6))
+	m.material_override = tracer_paint()
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(m)
+	m.look_at_from_position(from, from + dir, Vector3.UP if absf(dir.y) < 0.99 else Vector3.RIGHT)
+	flying.append([m, dir * 300.0, far / 300.0])
+	flash(from, 1.2, 4)
+	burst(from, dir, 5, 0.1, 0.35, 5, 14, Color(1, 0.8, 0.4, 1), Color(1, 0.3, 0.05, 0), true)
+	play("pistol", at, -2)
+	if on == 1:
+		burst(from + dir * far, Vector3.UP, 5, 0.6, 0.45, 3, 30, Color(0.5, 0.44, 0.34, 0.6), Color(0.5, 0.45, 0.36, 0))
+	elif on == 2:
+		burst(from + dir * far, -dir, 8, 0.25, 0.09, 9, 50, Color(1, 0.8, 0.5, 1), Color(1, 0.4, 0.1, 0), true, 12)
+		play("ricochet", from + dir * far, -12)
+
+func grenade(d: Dictionary) -> void:
+	var g := Grenade.new()
+	g.id = d.id
+	g.pos = d.pos
+	g.vel = d.vel
+	var n := MeshInstance3D.new()
+	var ball := SphereMesh.new()
+	ball.radius = 0.09
+	ball.height = 0.24
+	ball.radial_segments = 10
+	ball.rings = 5
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.13, 0.15, 0.08)
+	m.roughness = 0.6
+	n.mesh = ball
+	n.material_override = m
+	add_child(n)
+	n.global_position = g.pos
+	grenades[g.id] = [g, n]
+	play("step", g.pos, -4)
+
+## Moves the thrown grenades as the server does. The server says where and when they explode.
+func step_grenades(dt: float, terrain: Terrain, tanks: Array) -> void:
+	for id: int in grenades.keys():
+		var g: Grenade = grenades[id][0]
+		var n: MeshInstance3D = grenades[id][1]
+		var before := g.vel
+		g.step(dt, terrain, tanks)
+		if before.y < -2.0 and g.vel.y >= 0.0:
+			play("step", g.pos, 0)
+		n.global_position = g.pos + Vector3.UP * 0.08
+		n.rotate_x(g.vel.length() * dt * 1.5)
+		if g.fuse < -1.0:
+			n.queue_free()
+			grenades.erase(id)
 
 static var _tracer: StandardMaterial3D
 static func tracer_paint() -> StandardMaterial3D:
@@ -340,6 +400,9 @@ func make_sounds() -> void:
 	sounds.mg = _wave(0.16, func(t: float, s: Dictionary) -> float:
 		s.lp = lerpf(s.get("lp", 0.0), noise.randf_range(-1, 1), 0.5)
 		return s.lp * exp(-t * 38) * 1.1 + sin(TAU * 120 * t) * exp(-t * 45) * 0.6)
+	sounds.pistol = _wave(0.3, func(t: float, s: Dictionary) -> float:
+		s.lp = lerpf(s.get("lp", 0.0), noise.randf_range(-1, 1), clampf(0.8 * exp(-t * 25) + 0.08, 0, 1))
+		return s.lp * exp(-t * 20) * 1.5 + sin(TAU * 170 * t) * exp(-t * 40) * 0.5)
 	sounds.whiz = _wave(0.5, func(t: float, s: Dictionary) -> float:
 		s.lp = lerpf(s.get("lp", 0.0), noise.randf_range(-1, 1), clampf(0.7 - t * 1.2, 0.05, 1))
 		return s.lp * exp(-pow((t - 0.12) * 11, 2)) * 1.4)

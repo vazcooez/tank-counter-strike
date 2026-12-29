@@ -7,6 +7,8 @@ const RESPAWN_S := 6.0             # only in the warm-up before a match
 const VISION_TICKS := 10
 const REVEAL_S := 3.0
 const REJOIN_MS := 180000
+const PISTOL_TICKS := 8             # shortest time between two pistol shots
+const GRENADE_TICKS := 75           # and between two grenades
 const MONEY_CAP := 16000
 const PAY := {"win": 3000, "lose": 2000, "tank": 600, "driver": 400, "part": 150, "repair": 200, "friend": -600}
 
@@ -33,6 +35,11 @@ class Player:
 	var respawn_in := 0.0
 	var revealed := 0.0
 	var mg_shown := 0
+	var fire_held := false         # one pistol shot for each press of the key
+	var throw_held := false
+	var pistol_wait := 0
+	var throw_wait := 0
+	var loud := 0                  # steps for which a shot gives the person away
 	var sees: Dictionary = {}      # id of an enemy whose tank is seen -> true
 	var men: Dictionary = {}       # id of an enemy whose driver is seen -> true
 	var watch := 0                 # id of the teammate a dead player looks through
@@ -69,6 +76,7 @@ var players: Dictionary = {}       # peer -> Player
 var by_id: Dictionary = {}
 var tanks: Array = []              # everything solid: tanks and wrecks
 var shells: Array = []
+var grenades: Array = []
 var clouds: Array = []             # [pos, seconds left]
 var away: Dictionary = {}          # key -> what a player who dropped out keeps
 var banned: Dictionary = {}        # address -> true
@@ -661,6 +669,7 @@ func _begin_round() -> void:
 	phase = Defs.BUY
 	left = config.buy_seconds
 	shells.clear()
+	grenades.clear()
 	clouds.clear()
 	Defs.sight_scale = config.sight_multiplier
 	_apply_team_changes()
@@ -726,6 +735,7 @@ func _change_map(slug: String) -> void:
 	print("Changing map to %s" % slug)
 	terrain = Terrain.load_map(slug)
 	shells.clear()
+	grenades.clear()
 	clouds.clear()
 	for p: Player in players.values():
 		_strip(p)
@@ -757,6 +767,7 @@ func _physics_process(_dt: float) -> void:
 			_step_player(p)
 	_step_people()
 	_step_shells()
+	_step_grenades()
 	for c: Array in clouds.duplicate():
 		c[1] -= Defs.TICK
 		if c[1] <= 0.0:
@@ -797,6 +808,9 @@ func _step_player(p: Player) -> void:
 	var s := p.tank
 	p.revealed = maxf(0.0, p.revealed - Defs.TICK)
 	p.mg_shown = maxi(0, p.mg_shown - 1)
+	p.pistol_wait = maxi(0, p.pistol_wait - 1)
+	p.throw_wait = maxi(0, p.throw_wait - 1)
+	p.loud = maxi(0, p.loud - 1)
 	if s.alive and s.fire_time >= 0.0:
 		s.fire_time -= Defs.TICK
 		if s.fire_time < 0.0:
@@ -852,13 +866,20 @@ func _act(p: Player) -> void:
 			p.tank.fire_time = -1.0
 			_send_own(p)
 			_tell(p, "The fire is out.")
-		if i.smoke and p.smoke > 0 and not p.rig.safe and not p.get_meta("smoked", false):
+		if i.smoke and p.smoke > 0 and not p.rig.safe and not p.throw_held:
 			p.smoke -= 1
 			_launch_smoke(p)
 			_send_own(p)
-		p.set_meta("smoked", i.smoke)
 	else:
-		_repair(p, i.repair)
+		if i.fire and not p.fire_held and p.pistol_wait == 0 and not p.rig.safe:
+			p.pistol_wait = PISTOL_TICKS
+			_fire_pistol(p)
+		if i.smoke and not p.throw_held and p.throw_wait == 0 and not p.rig.safe:
+			p.throw_wait = GRENADE_TICKS
+			_throw_grenade(p)
+		_repair(p, i.repair and not i.fire and not i.smoke)
+	p.fire_held = i.fire
+	p.throw_held = i.smoke
 	if tick % 3 == p.id % 3 and absf(p.tank.speed()) > 1.0:
 		for c in p.tank.corners(p.tank.pos, p.tank.yaw):
 			terrain.crush(c.x, c.y)
@@ -1007,23 +1028,119 @@ func _fire_mg(p: Player) -> void:
 	var s := p.tank
 	var from := s.muzzle() - s.gun_dir() * float(s.spec.barrel[0])
 	var dir := (s.gun_dir() + Vector3(rng.randfn(0, 0.004), rng.randfn(0, 0.004), rng.randfn(0, 0.004))).normalized()
-	var best := Defs.MG_RANGE
+	var hit := _man_on_line(p, from, dir, Defs.MG_RANGE)
+	if hit == null or _covered(from, dir, (hit.rig.driver.middle() - from).dot(dir), s):
+		return
+	_hurt_driver(hit, 27.0, "machine gun", p.id)
+	_to(p, "mg_hit", {})
+
+## The nearest person on foot that a bullet would meet, or null.
+func _man_on_line(p: Player, from: Vector3, dir: Vector3, far: float) -> Player:
 	var hit: Player = null
 	for q: Player in players.values():
 		if q == p or not q.living() or q.rig.inside:
 			continue
 		var m := q.rig.driver.middle() - from
 		var along := m.dot(dir)
-		if along <= 0.0 or along > best:
+		if along <= 0.0 or along > far:
 			continue
 		var miss := m - dir * along
 		if Vector2(miss.x, miss.z).length() < 0.45 and absf(miss.y) < DriverSim.TALL[q.rig.driver.stance] * 0.55 + 0.1:
-			best = along
+			far = along
 			hit = q
-	if hit == null or _covered(from, dir, best, s):
+	return hit
+
+## Does q see this person on foot?
+func _sees_man(q: Player, p: Player) -> bool:
+	var v := _eyes(q)
+	return q == p or (v != null and (v.team == p.team or v.men.has(p.id)))
+
+## The crew's pistol never runs out. It hurts people, and only scratches the paint of a tank.
+func _fire_pistol(p: Player) -> void:
+	var man := p.rig.driver
+	var from := man.eye()
+	var spread: float = [0.009, 0.006, 0.004][man.stance] * (3.0 if man.moving else 1.0)
+	var dir := (p.last.aim - from as Vector3).normalized()
+	if dir == Vector3.ZERO:
 		return
-	_hurt_driver(hit, 27.0, "machine gun", p.id)
-	_to(p, "mg_hit", {})
+	dir = (dir + Vector3(rng.randfn(0, spread), rng.randfn(0, spread), rng.randfn(0, spread))).normalized()
+	var far := Defs.PISTOL_RANGE
+	var on := 0                    # what it hits: 0 nothing, 1 ground or a wall, 2 a tank, 3 a person
+	var ground := terrain.raycast(from, from + dir * far)
+	if ground != Vector3.INF:
+		far = from.distance_to(ground)
+		on = 1
+	for t: TankSim in tanks:
+		if t.present:
+			var d := Ballistics.reach(t, from, dir, far)
+			if d < far:
+				far = d
+				on = 2
+	var hit := _man_on_line(p, from, dir, far)
+	if hit:
+		far = (hit.rig.driver.middle() - from).dot(dir)
+		on = 3
+	p.loud = 60
+	for q: Player in _reachable():
+		if q.living() and q.team != p.team:
+			_look_man(q, p)
+		if _sees_man(q, p):
+			net.event.rpc_id(q.peer, "pistol", {"by": p.id, "pos": from, "dir": dir, "far": far, "on": on})
+	if hit:
+		_hurt_driver(hit, 34.0, "pistol", p.id)
+		_to(p, "mg_hit", {})
+
+func _throw_grenade(p: Player) -> void:
+	var man := p.rig.driver
+	var g := Grenade.new()
+	g.id = next_shell
+	next_shell += 1
+	g.owner = p.id
+	g.pos = man.eye()
+	g.vel = Grenade.throw(g.pos, p.last.aim, man.stance)
+	grenades.append(g)
+	for q: Player in _reachable():
+		if _sees_man(q, p) or (q.living() and q.rig.at().distance_to(g.pos) < 45.0):
+			net.event.rpc_id(q.peer, "grenade", {"id": g.id, "by": p.id if _sees_man(q, p) else 0, "pos": g.pos, "vel": g.vel})
+
+func _step_grenades() -> void:
+	for g: Grenade in grenades.duplicate():
+		g.step(Defs.TICK, terrain, tanks)
+		if g.fuse <= 0.0:
+			grenades.erase(g)
+			_explode(g)
+
+## Fragments kill people nearby. Armor stops them, but tracks, optics, gun and machine gun suffer from close by.
+func _explode(g: Grenade) -> void:
+	var sh := Ballistics.Shell.new()
+	sh.id = g.id
+	sh.owner = g.owner
+	sh.type = Defs.HE
+	var thrower: Player = by_id.get(g.owner)
+	var hurt := {}                 # tank id -> its damaged parts
+	var mine := {}
+	for t: TankSim in tanks:
+		if not t.alive or t.pos.distance_to(g.pos) > 9.0:
+			continue
+		var parts := Ballistics.blast_world(t, g.pos, rng)
+		for part: int in parts:
+			parts[part] *= 0.5
+		if parts.is_empty() or (thrower and thrower.team == t.team and thrower.tank != t and not config.friendly_fire):
+			continue
+		_hurt(sh, t, parts)
+		hurt[t.id] = parts
+		mine.merge(parts)
+	_blast_people(g.pos + Vector3.UP * 0.2, 9.0, 180.0, g.owner, "grenade", null)
+	for q: Player in _reachable():
+		var v := _eyes(q)
+		if q.id != g.owner and not hurt.has(q.id) and (v == null or v.rig.at().distance_to(g.pos) > v.rig.sight()):
+			continue
+		var d := {"id": g.id, "result": Defs.HIT_GROUND, "pos": g.pos, "normal": Vector3.UP, "done": true, "he": true, "grenade": true, "target": 0}
+		if hurt.has(q.id) or (q.id == g.owner and mine):
+			d.result = Defs.HIT_OUTSIDE
+			d.mine = not hurt.has(q.id)
+			d.parts = hurt.get(q.id, mine).keys()
+		net.event.rpc_id(q.peer, "impact", d)
 
 ## Is there a tank, wreck, wall or hill in the way?
 func _covered(from: Vector3, dir: Vector3, far: float, but: TankSim) -> bool:
@@ -1210,7 +1327,7 @@ func _look(q: Player, target: Player) -> void:
 
 func _look_man(q: Player, target: Player) -> void:
 	var man := target.rig.driver
-	var r := (60.0 if man.stance == DriverSim.PRONE else 150.0) * Defs.sight_scale
+	var r := (60.0 if man.stance == DriverSim.PRONE and target.loud == 0 else 150.0) * Defs.sight_scale
 	if terrain.bush_at(man.pos.x, man.pos.z):
 		r *= 0.5
 	if target.living() and not target.rig.inside and q.rig.at().distance_to(man.pos) < minf(r, q.rig.sight()) and not _hidden(q.rig.eye(), man.eye(), q.tank, null):

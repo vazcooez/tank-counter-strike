@@ -262,7 +262,7 @@ func _process(dt: float) -> void:
 	chat_box.size = Vector2(420, 40)
 	var want := Input.MOUSE_MODE_VISIBLE
 	if not modal() and c.living:
-		want = Input.MOUSE_MODE_CAPTURED if game.sighting else (Input.MOUSE_MODE_HIDDEN if c.rig.inside else Input.MOUSE_MODE_VISIBLE)
+		want = Input.MOUSE_MODE_CAPTURED if game.sighting else Input.MOUSE_MODE_HIDDEN
 	if Input.mouse_mode != want:
 		Input.mouse_mode = want
 	queue_redraw()
@@ -351,6 +351,9 @@ func _on_foot(c: GameClient) -> void:
 	draw_rect(Rect2(o + Vector2(14, 44), Vector2(300, 14)), Color(0, 0, 0, 0.5))
 	draw_rect(Rect2(o + Vector2(14, 44), Vector2(300 * man.health / 100.0, 14)), Style.GOOD if man.health > 50 else Style.BAD)
 	_text(o + Vector2(14, 75), "Health", 12, Color(INK, 0.6))
+	_text(o + Vector2(0, -34), "%s: pistol, up to %d m" % [Keys.title("fire"), Defs.PISTOL_RANGE], 15)
+	_text(o + Vector2(0, -12), "%s: grenade, up to %d m" % [Keys.title("smoke"), Grenade.REACH[man.stance]], 15)
+	_foot_marks(man)
 	var tanks: Array = [c.me] if c.me.alive else []
 	for t: TankSim in tanks:
 		if t.pos.distance_to(man.pos) > 40.0:
@@ -369,7 +372,7 @@ func _on_foot(c: GameClient) -> void:
 	elif c.rig.can_enter() and c.rig.use_time < 0.05:
 		_mid(size.y - 130, "Hold %s to climb in, hold %s beside a broken part to repair it" % [Keys.title("use"), Keys.title("repair")], 16, Color(INK, 0.85))
 	elif not c.me.alive:
-		_mid(size.y - 130, "Your tank is gone. Stay alive, or help repair a teammate's tank (hold %s)." % Keys.title("repair"), 16, Color(INK, 0.85))
+		_mid(size.y - 130, "Your tank is gone. Fight on with pistol and grenades, or help repair a teammate's tank (hold %s)." % Keys.title("repair"), 16, Color(INK, 0.85))
 
 func _watching(c: GameClient) -> void:
 	var row: Dictionary = c.roster.get(c.my_id, {})
@@ -418,6 +421,31 @@ func _sight_frame() -> void:
 	var most: int = game.most_zoom()
 	_mid(size.y - 118, "%dx" % game.zoom + ("   wheel: up to %dx" % most if most > 1 else ""), 17, Color(INK, 0.85))
 
+func _hit_mark(at: Vector2) -> void:
+	if hit_mark > 0:
+		for d: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+			draw_line(at + d * 7, at + d * 15, Color.WHITE, 2.5, true)
+
+## On foot: a small cross for the pistol, and a warning at every grenade close by.
+func _foot_marks(man: DriverSim) -> void:
+	for g: Array in game.fx.grenades.values():
+		var at: Vector3 = g[0].pos
+		if at.distance_to(man.pos) < 12.0 and not game.camera.is_position_behind(at):
+			var s: Vector2 = game.camera.unproject_position(at)
+			draw_arc(s, 12, 0, TAU, 24, Style.BAD, 2.5, true)
+			_text(s + Vector2(-60, -18), "Grenade", 15, Style.BAD, HORIZONTAL_ALIGNMENT_CENTER, 120)
+	if modal():
+		return
+	var mouse: Vector2 = game.aim_mark()
+	var far: float = game.aim_point.distance_to(man.eye())
+	var col := INK if far < Defs.PISTOL_RANGE else Color(0.95, 0.6, 0.3)
+	for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+		draw_line(mouse + d * 5, mouse + d * 13, Color(0, 0, 0, 0.5), 4)
+		draw_line(mouse + d * 5, mouse + d * 13, col, 2)
+	draw_circle(mouse, 1.6, col)
+	_text(mouse + Vector2(-100, 36), "%d m" % roundi(far), 14, col, HORIZONTAL_ALIGNMENT_CENTER, 200)
+	_hit_mark(mouse)
+
 func _aim_marks(me: TankSim) -> void:
 	var mouse: Vector2 = game.aim_mark()
 	var ready := me.reload <= 0.0 and me.shells[me.shell_type] > 0 and me.part(Defs.GUN) != Defs.BROKEN
@@ -429,9 +457,7 @@ func _aim_marks(me: TankSim) -> void:
 		_text(mouse + Vector2(-100, 42), "Gun broken", 15, Style.BAD, HORIZONTAL_ALIGNMENT_CENTER, 200)
 	elif me.shells[0] + me.shells[1] + me.shells[2] == 0:
 		_text(mouse + Vector2(-100, 42), "No shells", 15, Style.BAD, HORIZONTAL_ALIGNMENT_CENTER, 200)
-	if hit_mark > 0:
-		for d: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
-			draw_line(mouse + d * 7, mouse + d * 15, Color.WHITE, 2.5, true)
+	_hit_mark(mouse)
 	if me.reload > 0:
 		var k := 1.0 - me.reload / me.reload_time()
 		draw_arc(mouse, 20, -PI / 2, -PI / 2 + TAU * k, 40, Color(0.95, 0.6, 0.3), 3, true)

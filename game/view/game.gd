@@ -455,6 +455,7 @@ func _process(dt: float) -> void:
 		chosen_shell = me.shell_type
 	_draw_tanks(dt, shown)
 	_draw_people(dt, shown)
+	fx.step_grenades(dt, client.terrain, client._others())
 	sight_map.follow(rig.eye() if client.living else eyes + Vector3.UP * 2.6, sight, dt)
 	fx.listener = camera.global_position if not sighting else eyes
 	fx.focus = rig.at() + Vector3.UP * 1.5 if client.living else Vector3.INF
@@ -494,6 +495,9 @@ func _command() -> void:
 		var way := (Basis(Vector3.UP, cam_yaw) * Vector3(x, 0, -y)).limit_length(1.0)
 		c.throttle = -way.z
 		c.steer = way.x
+		if not hud.modal():
+			c.fire = Keys.down("fire")
+			c.smoke = Keys.down("smoke")
 		c.repair = Keys.down("repair")
 		c.sprint = Keys.down("sprint")
 		if c.sprint and way.length() > 0.1:
@@ -711,6 +715,14 @@ func _on_event(kind: String, d: Dictionary) -> void:
 		"fixed":
 			fx.play_flat("reload", -2)
 			hud.say("%s repaired" % Defs.PART_NAMES[d.part])
+		"pistol":
+			fx.pistol(d.pos, d.dir, d.far, d.on)
+			if people.has(d.by):
+				people[d.by].shoot(d.dir)
+		"grenade":
+			fx.grenade(d)
+			if people.has(d.by):
+				people[d.by].throw(d.vel)
 		"mg_hit":
 			hud.mark_hit()
 		"pay":

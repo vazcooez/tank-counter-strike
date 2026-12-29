@@ -3,11 +3,11 @@ class_name Keys
 
 const LIST := [
 	["forward", "Drive or walk forward", KEY_W], ["back", "Drive or walk back", KEY_S], ["left", "Turn or walk left", KEY_A], ["right", "Turn or walk right", KEY_D],
-	["fire", "Fire main gun", -MOUSE_BUTTON_LEFT], ["mg", "Fire machine gun", KEY_SPACE], ["sight", "View from the turret", -MOUSE_BUTTON_RIGHT],
+	["fire", "Fire main gun, or pistol on foot", -MOUSE_BUTTON_LEFT], ["mg", "Fire machine gun", KEY_SPACE], ["sight", "View from the turret", -MOUSE_BUTTON_RIGHT],
 	["shell1", "Armor-piercing shells", KEY_1], ["shell2", "High-explosive shells", KEY_2], ["shell3", "Tungsten shells", KEY_3],
 	["use", "Leave or enter the tank (hold)", KEY_E], ["repair", "Repair on foot (hold)", KEY_R],
 	["sprint", "Sprint on foot", KEY_SHIFT], ["crouch", "Crouch on foot", KEY_C], ["prone", "Lie down on foot", KEY_Z],
-	["douse", "Fire extinguisher", KEY_F], ["smoke", "Launch smoke", KEY_G], ["shop", "Shop", KEY_B], ["scores", "Scoreboard (hold)", KEY_TAB],
+	["douse", "Fire extinguisher", KEY_F], ["smoke", "Launch smoke, or throw a grenade on foot", KEY_G], ["shop", "Shop", KEY_B], ["scores", "Scoreboard (hold)", KEY_TAB],
 	["chat", "Chat to everyone", KEY_Y], ["team_chat", "Chat to team", KEY_U], ["turn", "Turn the camera (hold)", -MOUSE_BUTTON_MIDDLE],
 	["turn_left", "Turn the camera left", KEY_LEFT], ["turn_right", "Turn the camera right", KEY_RIGHT],
 ]

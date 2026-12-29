@@ -38,6 +38,7 @@ const SWITCH_S := 2.0                # climbing in or out
 const MG_TICKS := 3                  # one round every 3 steps, 600 a minute
 const MG_RANGE := 450.0
 const FOOT_SIGHT := 150.0
+const PISTOL_RANGE := 100.0
 const SMOKE_S := 15.0
 const SMOKE_R := 8.0
 const ZONE_R := 60.0                 # tanks stay this near their spawn in the buy phase
