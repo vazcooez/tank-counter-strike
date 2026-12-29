@@ -63,6 +63,8 @@ func _physics_process(dt: float) -> void:
 		if me.alive and me.part(p) == Defs.BROKEN or (p <= Defs.GUN and me.part(p) == Defs.DAMAGED):
 			hurt = p
 	if not client.rig.inside:
+		if (man or foe) and (hurt >= 0 or not me.alive) and _fight(c, foe, man, dt):
+			return
 		_on_foot(c, me, hurt)
 		return
 	if me.fire_time >= 0.0:
@@ -104,6 +106,21 @@ func _physics_process(dt: float) -> void:
 		c.smoke = hurt >= 0
 	else:
 		c.aim = me.pos + to.normalized() * 200.0
+
+## On foot: the pistol for people, grenades for people and tanks close by.
+func _fight(c: Dictionary, foe: TankSim, man: DriverSim, dt: float) -> bool:
+	var here := client.rig.driver.pos
+	if man and man.pos.distance_to(here) < 70.0:
+		c.stance = 1
+		c.aim = man.middle() + Vector3(rng.randfn(0, 0.3), 0, rng.randfn(0, 0.3))
+		c.fire = rng.randf() < dt * 1.5
+		c.smoke = not c.fire and rng.randf() < dt * 0.2 and man.pos.distance_to(here) > 12.0
+		return true
+	if foe and foe.pos.distance_to(here) < 30.0 and foe.pos.distance_to(here) > 10.0:
+		c.aim = foe.pos
+		c.smoke = rng.randf() < dt
+		return true
+	return false
 
 func _on_foot(c: Dictionary, me: TankSim, hurt: int) -> void:
 	c.stance = 0

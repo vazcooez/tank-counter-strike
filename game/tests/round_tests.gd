@@ -70,6 +70,7 @@ func run(sec: float, inputs := {}) -> void:
 			s._step_player(q)
 		s._step_people()
 		s._step_shells()
+		s._step_grenades()
 		for c: Array in s.clouds.duplicate():
 			c[1] -= Defs.TICK
 			if c[1] <= 0.0:
@@ -378,6 +379,71 @@ func _init() -> void:
 	join(41, 0)
 	s._fill_places()
 	check(not p(41).active and not s._step_in(p(41)), "Among people, places go by arrival")
+
+	print("Pistol and grenades")
+	server(2, 2)
+	s.config.put("friendly_fire", "false")
+	to_round()
+	place(1, 300, 300)
+	place(2, 300, 330)
+	place(3, 700, 700)
+	place(4, 700, 740)
+	on_foot(1, 500, 500)
+	on_foot(3, 500, 480)
+	var at_man := {"fire": true, "aim": p(3).rig.driver.middle()}
+	p(1).fire_held = true
+	run(1.0, {1: at_man})
+	check(p(3).rig.driver.health == 100.0, "A key held since the tank does not fire the pistol")
+	run(0.1)
+	run(1.0, {1: at_man})
+	check(p(3).rig.driver.health == 66.0, "One press is one shot, and takes a third of the health")
+	for k in 2:
+		run(0.3)
+		run(0.1, {1: at_man})
+	check(not p(3).living() and p(1).drivers == 1, "Three hits kill, and it counts")
+	on_foot(2, 500, 490)
+	for k in 5:
+		run(0.3)
+		run(0.1, {1: {"fire": true, "aim": p(2).rig.driver.middle()}})
+	check(p(2).rig.driver.health == 100.0, "The pistol does not hurt teammates without friendly fire")
+	for k in 40:
+		run(0.3)
+		run(0.1, {1: {"fire": true, "aim": p(4).tank.pos + Vector3.UP}})
+	place(4, 500, 520)
+	var whole := p(4).tank.hp.duplicate()
+	for k in 5:
+		run(0.3)
+		run(0.1, {1: {"fire": true, "aim": p(4).tank.pos + Vector3.UP}})
+	check(p(4).tank.hp == whole, "Pistol shots never run out, and do nothing to a tank")
+	on_foot(2, 300, 335)
+	place(4, 500, 475)
+	run(0.1, {1: {"smoke": true, "aim": p(4).tank.pos + Vector3(-2.2, 0, 0)}})
+	check(s.grenades.size() == 1, "G on foot throws a grenade")
+	run(2.0, {1: {"smoke": true}})
+	check(s.grenades.size() == 1 and p(4).tank.hp == whole, "One press is one grenade, and it has a fuse")
+	run(2.0)
+	check(s.grenades.is_empty() and p(4).tank.hp != whole and p(4).tank.alive and p(4).living(), "Beside a tank it damages outside parts, and never the crew inside")
+	place(4, 700, 740)
+	on_foot(4, 500, 470)
+	run(0.1, {1: {"smoke": true, "aim": p(4).rig.driver.pos}})
+	run(4.0)
+	check(not p(4).living() and p(1).living(), "A grenade at the feet kills, and the thrower at 30 m is safe")
+	server(1, 1)
+	to_round()
+	on_foot(1, 500, 500)
+	place(2, 500, 490, PI * 0.5)
+	on_foot(2, 500, 480)
+	run(0.1, {1: {"fire": true, "aim": p(2).rig.driver.middle()}})
+	check(p(2).rig.driver.health == 100.0, "A tank stops pistol shots")
+	var land := true
+	for far: float in [3.0, 12.0, 30.0, 60.0]:
+		var g := Grenade.new()
+		g.pos = Vector3(200, 1.6, 200)
+		g.vel = Grenade.throw(g.pos, Vector3(200 + far, 0, 200), 0)
+		while g.pos.y > 0.1:
+			g.step(Defs.TICK, s.terrain, [])
+		land = land and absf(g.pos.x - 200 - minf(far, 36.0)) < 1.5
+	check(land, "Grenades land where they are aimed, up to 35 m")
 
 	print("Versions")
 	check("network version %d" % Defs.PROTOCOL in Defs.version(), "The game knows its network version")

@@ -12,6 +12,10 @@ var low := 0.0                    # 0 standing, 1 crouched
 var flat := 0.0                   # 1 lying down
 var step_sound := 0.0
 var last := Vector3.INF
+var pistol: Node3D
+var aim_yaw := 0.0
+var aim_left := 0.0               # seconds the pistol stays up after a shot
+var throw_left := 0.0
 
 func build(is_friend: bool) -> void:
 	friend = is_friend
@@ -38,6 +42,24 @@ func build(is_friend: bool) -> void:
 		_part(arm, Vector3(0, -0.28, 0), 0.06, 0.62, cloth)
 		_ball(arm, Vector3(0, -0.6, 0), 0.06, skin)
 		arms.append(arm)
+	pistol = Node3D.new()              # in the right hand; the arm hangs down, so "down" is where it points
+	pistol.position = Vector3(0, -0.63, 0)
+	arms[1].add_child(pistol)
+	var steel := _paint(Color(0.05, 0.05, 0.055))
+	for part: Array in [[Vector3(0, -0.09, -0.06), Vector3(0.035, 0.22, 0.05)], [Vector3(0, -0.01, 0.0), Vector3(0.032, 0.05, 0.12)]]:
+		var box := BoxMesh.new()
+		box.size = part[1]
+		_put(pistol, box, part[0], steel)
+
+## Hold the pistol up toward `dir` for a moment, or swing the other arm for a throw.
+func shoot(dir: Vector3) -> void:
+	aim_yaw = atan2(-dir.x, -dir.z)
+	aim_left = 0.9
+
+func throw(dir: Vector3) -> void:
+	aim_yaw = atan2(-dir.x, -dir.z)
+	aim_left = 0.6
+	throw_left = 0.6
 
 func follow(man: DriverSim, working: bool, dt: float, offset := Vector3.ZERO) -> bool:
 	var at := man.pos + offset
@@ -46,7 +68,9 @@ func follow(man: DriverSim, working: bool, dt: float, offset := Vector3.ZERO) ->
 	low = move_toward(low, 1.0 if man.stance == DriverSim.CROUCH or working else 0.0, dt * 4)
 	flat = move_toward(flat, 1.0 if man.stance == DriverSim.PRONE else 0.0, dt * 3)
 	position = at
-	rotation = Vector3(-flat * PI * 0.5, man.yaw, 0)
+	aim_left = maxf(0.0, aim_left - dt)
+	throw_left = maxf(0.0, throw_left - dt)
+	rotation = Vector3(-flat * PI * 0.5, aim_yaw if aim_left > 0.0 else man.yaw, 0)
 	position.y += flat * 0.18 - low * 0.38
 	walk += speed * dt * 2.4
 	var swing := sin(walk) * clampf(speed * 0.18, 0, 0.75)
@@ -55,6 +79,12 @@ func follow(man: DriverSim, working: bool, dt: float, offset := Vector3.ZERO) ->
 		legs[i].rotation.x = swing * s + low * 0.9 * (1.0 if i == 0 else -0.25)
 		arms[i].rotation.x = -swing * s + (1.25 + sin(Time.get_ticks_msec() * 0.012 + i * 2) * 0.35 if working else 0.0)
 	trunk.rotation.x = -low * 0.35
+	var ahead := PI * 0.5 + low * 0.35 + flat * PI * 0.5
+	if throw_left > 0.0:
+		arms[0].rotation.x = lerpf(0.5, 3.0, throw_left / 0.6)
+	elif aim_left > 0.0:
+		arms[1].rotation.x = ahead
+	pistol.visible = not working
 	step_sound += speed * dt
 	if step_sound > 1.6:
 		step_sound = 0.0
