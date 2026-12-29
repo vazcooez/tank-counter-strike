@@ -354,6 +354,31 @@ func _init() -> void:
 	s._kill_driver(p(1), "test")
 	check(p(1).watch == 2 and not s._can_see(p(1), 3), "A dead player looks through a teammate's eyes and sees no more than they do")
 
+	print("People before computer players")
+	server(20, 20)
+	for q: GameServer.Player in s.players.values():
+		q.practice = true
+	s._begin_round()
+	join(41, 0)
+	s._fill_places()
+	check(p(41).active and p(41).team == 0 and s._team_size(0) == 20 and s._team_size(1) == 20 and s.players.values().filter(func(q: GameServer.Player) -> bool: return not q.active and q.practice).size() == 1, "A person gets a place on a full server; a computer player makes room")
+	to_round()
+	join(42, 1)
+	check(s._step_in(p(42)) and p(42).living() and p(42).team == 1 and s._team_size(1) == 20 and s._living(1) == 20, "A person who arrives during a round plays at once")
+	s._kill_driver(p(42), "test")
+	s._choose_team(p(42), 2)
+	s._choose_team(p(42), 1)
+	check(not p(42).living(), "but gets no second tank in the same round")
+	join(43, 0).practice = true
+	check(not s._step_in(p(43)), "A computer player waits for the next round")
+	p(41).next_team = 1
+	s._begin_round()
+	check(p(41).team == 1 and s._team_size(0) == 20 and s._team_size(1) == 20, "A person can change to a full team; a computer player changes sides")
+	server(20, 20)
+	join(41, 0)
+	s._fill_places()
+	check(not p(41).active and not s._step_in(p(41)), "Among people, places go by arrival")
+
 	print("Settings and data")
 	var c := ServerConfig.new()
 	check(c.put("starting_money", "99999") == "" and c.starting_money == 16000, "Settings are kept within limits")

@@ -23,6 +23,7 @@ class Player:
 	var active := false            # has one of the fighting places
 	var practice := false          # a computer player beside someone who hosts
 	var spectator := false         # chose to watch
+	var fought := false            # had a tank in this round already, so no second one
 	var kind := 0                  # class for the next spawn
 	var queue: Array = []
 	var last_seq := 0
@@ -136,7 +137,7 @@ func _on_left(id: int) -> void:
 	var p: Player = players[id]
 	print("%s left" % p.name)
 	if p.key != "":
-		away[p.key] = {"until": Time.get_ticks_msec() + REJOIN_MS, "team": p.next_team, "money": p.money + _refundable(p), "kills": p.kills, "drivers": p.drivers, "parts": p.parts, "repairs": p.repairs, "losses": p.losses}
+		away[p.key] = {"out": p.fought and not p.living(), "until": Time.get_ticks_msec() + REJOIN_MS, "team": p.next_team, "money": p.money + _refundable(p), "kills": p.kills, "drivers": p.drivers, "parts": p.parts, "repairs": p.repairs, "losses": p.losses}
 	players.erase(id)
 	tanks.erase(p.tank)
 	by_id.erase(p.id)
@@ -185,6 +186,7 @@ func on_hello(id: int, protocol: int, info: Dictionary) -> void:
 		p.team = kept.team
 		p.next_team = kept.team
 		p.money = kept.money
+		p.fought = kept.out
 		for k: String in ["kills", "drivers", "parts", "repairs", "losses"]:
 			p.set(k, kept[k])
 	away.erase(p.key)
@@ -194,7 +196,7 @@ func on_hello(id: int, protocol: int, info: Dictionary) -> void:
 	net.welcome.rpc_id(id, _welcome(p))
 	if phase == Defs.WARMUP or phase == Defs.BUY:
 		_fill_places()
-	elif not p.spectator:
+	elif not p.spectator and not _step_in(p):
 		_tell(p, "A round is under way. You join at the next buy phase.")
 	_send_roster()
 	_send_round(p)
@@ -223,28 +225,88 @@ func _team_size(team: int) -> int:
 func _seats() -> int:
 	return maxi(1, int(config.active_players) / 2)
 
-## Give free places to waiting players, in order of arrival.
-func _fill_places() -> void:
+## Everyone, real people before computer players, each in order of arrival.
+func _people_first() -> Array:
+	var all := players.values()
+	return all.filter(func(p: Player) -> bool: return not p.practice) + all.filter(func(p: Player) -> bool: return p.practice)
+
+## A computer player of this team that can make room for a person: the last one to arrive.
+func _stand_in(team: int, must_live := false) -> Player:
+	var found: Player = null
 	for p: Player in players.values():
+		if p.practice and p.active and p.team == team and (not must_live or p.living()):
+			found = p
+	return found
+
+func _bench(p: Player) -> void:
+	p.active = false
+	tanks.erase(p.tank)
+	p.tank.present = false
+	p.tank.alive = false
+	p.rig.driver.alive = false
+	roster_dirty = true
+
+## Someone who arrives in the middle of a round takes over from a computer player at once.
+func _step_in(p: Player) -> bool:
+	if p.practice or p.fought or p.active or phase != Defs.ROUND:
+		return false
+	var other := _stand_in(p.team, true)
+	if other == null:
+		other = _stand_in(1 - p.team, true)
+	if other == null:
+		return false
+	_bench(other)
+	p.team = other.team
+	p.next_team = p.team
+	p.active = true
+	_spawn(p)
+	_send_own(p)
+	_tell(p, "You take the place of %s." % other.name)
+	return true
+
+## Give free places to waiting players. Computer players make room for people.
+func _fill_places() -> void:
+	for p: Player in _people_first():
 		if p.active or p.spectator:
 			continue
 		var mine := _team_size(p.team)
 		var other := _team_size(1 - p.team)
+		if not p.practice and (mine >= _seats() or (config.team_balance and mine >= other + 2)):
+			var out := _stand_in(p.team)
+			if out == null and mine >= _seats() and other >= _seats():
+				out = _stand_in(1 - p.team)
+			if out:
+				_bench(out)
+				p.team = out.team
+				mine = _team_size(p.team)
+				other = _team_size(1 - p.team)
+				if mine < _seats():
+					_take_place(p)
+					continue
 		if mine >= _seats() and other >= _seats():
-			return
+			continue
 		if mine >= _seats() or (config.team_balance and mine >= other + 2):
 			p.team = 1 - p.team
 			_tell(p, "That team is full, so you joined %s." % Defs.TEAMS[p.team])
-		p.next_team = p.team
-		p.active = true
-		_spawn(p)
-		_send_own(p)
+		_take_place(p)
 	roster_dirty = true
+
+func _take_place(p: Player) -> void:
+	p.next_team = p.team
+	p.active = true
+	_spawn(p)
+	_send_own(p)
 
 func _apply_team_changes() -> void:
 	for p: Player in players.values():
 		if p.active and p.next_team != p.team:
 			if _team_size(p.next_team) >= _seats() or (config.team_balance and _team_size(p.next_team) >= _team_size(p.team) + 1):
+				var swap := _stand_in(p.next_team) if not p.practice else null
+				if swap:                   # a computer player changes sides instead
+					swap.team = p.team
+					swap.next_team = p.team
+					p.team = p.next_team
+					continue
 				p.next_team = p.team
 				_tell(p, "The other team is full, so you stay.")
 			else:
@@ -273,6 +335,7 @@ func _spawn(p: Player) -> void:
 		if clear:
 			break
 	p.rig.start(place, terrain)
+	p.fought = true
 	p.queue.clear()
 	p.respawn_in = 0.0
 	p.last_hit_by = 0
@@ -378,6 +441,8 @@ func _choose_team(p: Player, team: int) -> void:
 			p.team = team
 			if phase == Defs.WARMUP or phase == Defs.BUY:
 				_fill_places()
+			else:
+				_step_in(p)
 		elif not p.active:
 			p.team = team
 		elif phase == Defs.WARMUP and team != p.team:
@@ -601,6 +666,7 @@ func _begin_round() -> void:
 			_strip(p)
 			p.tank.fit()
 		p.bought.clear()
+		p.fought = false
 		p.tank.present = false
 	for p: Player in players.values():
 		if p.active:
@@ -1246,7 +1312,7 @@ func _send_roster() -> void:
 	roster_dirty = false
 	var line := 0
 	var lists := [[], [], []]              # money is shown to the own team only
-	for p: Player in players.values():
+	for p: Player in _people_first():
 		if not p.active and not p.spectator:
 			line += 1
 		var row := [p.id, p.name, 2 if p.spectator else p.team, p.tank.kind if p.tank.present else p.kind, p.active, p.living(), p.kills, p.drivers, p.parts, p.repairs, p.losses,
