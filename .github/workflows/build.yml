@@ -28,9 +28,9 @@ jobs:
       - run: $GODOT --headless --path game --import
       - name: Rules tests
         run: |
-          for t in run_tests round_tests; do $GODOT --headless --path game -s tests/$t.gd 2>&1 | tee $t.log; done
-          ! grep -E "SCRIPT ERROR|FAIL" run_tests.log round_tests.log
-          grep -q ", 0 failed" run_tests.log && grep -q ", 0 failed" round_tests.log
+          for t in run_tests round_tests bot_tests; do $GODOT --headless --path game -s tests/$t.gd 2>&1 | tee $t.log; done
+          ! grep -E "SCRIPT ERROR|FAIL" run_tests.log round_tests.log bot_tests.log
+          grep -q ", 0 failed" run_tests.log && grep -q ", 0 failed" round_tests.log && grep -q ", 0 failed" bot_tests.log
       - run: game/tests/net_check.sh 40 farmland 50
       - run: game/tests/rejoin_check.sh
       - run: LAG="150 2" game/tests/net_check.sh 10 ruined_town 40

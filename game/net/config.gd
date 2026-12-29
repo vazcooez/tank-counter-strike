@@ -16,7 +16,7 @@ const ABOUT := {
 	"max_rounds": [13, "The match also ends after this many rounds"],
 	"maps": ["all", "all, or a list such as: farmland, quarry, ruined_town"],
 	"team_balance": [true, "Refuse joining a team that is already 2 or more larger"],
-	"friendly_fire": [false, "Shells and machine guns also hurt teammates"],
+	"friendly_fire": [false, "Shells, machine guns and grenades also hurt teammates. Pistols always do"],
 	"tanks": ["all", "all, or a list of: kestrel, drover, bulwark, thornback"],
 	"sight_multiplier": [1.0, "Sight range of every tank and driver (0.3 to 3)"],
 	"repair_multiplier": [1.0, "Repair time (0.1 to 5)"],

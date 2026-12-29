@@ -140,6 +140,30 @@ func _init() -> void:
 	keys_and_people()
 	dark_ground()
 	equipment(t)
+	var outside := true
+	var view := TankView.new()
+	var plan := PackedVector2Array([Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)])
+	for mesh: ArrayMesh in [view._prism(PackedVector2Array([Vector2(-1, 0), Vector2(-1, 1), Vector2(1, 1), Vector2(1, 0)]), 1.0), view._loft(plan, 0.0, 1.0, 0.8)]:
+		var f := mesh.get_faces()
+		var room := 0.0
+		for i in range(0, f.size(), 3):
+			room += f[i].cross(f[i + 2]).dot(f[i + 1])
+		outside = outside and room > 0.0
+	view.free()
+	check(outside, "Every tank shows its outside, not its inside")
+	var worn := TankSim.new()
+	worn.setup(1)
+	worn.hp.resize(Defs.PARTS)
+	worn.hp.fill(100.0)
+	worn.alive = true
+	var bars: Array = [worn.condition()]
+	worn.hp[Defs.TRACK_L] = 0.0
+	bars.append(worn.condition())
+	worn.hp[Defs.AMMO] = 20.0
+	bars.append(worn.condition())
+	worn.fire_time = 1.5
+	bars.append(worn.condition())
+	check(is_equal_approx(bars[0], 100.0) and is_equal_approx(bars[1], 91.0) and is_equal_approx(bars[2], 20.0) and is_equal_approx(bars[3], 10.0), "The health bar falls with every damaged part, and most with hurt ammunition or fire")
 	print("%d checks, %d failed" % [count, failed])
 	quit(1 if failed else 0)
 

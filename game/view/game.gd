@@ -40,6 +40,9 @@ var weapon := Hands.PISTOL
 var prone := false
 var taps := {}                        # keys just pressed: a very short press must count too, see _pressed
 var hands: Hands
+var death := {}                       # how the player died, shown for DEATH_S
+var death_left := 0.0
+const DEATH_S := 5.0
 var under_mark := 0                   # person under the crosshair
 var own_steps := Vector3.INF
 var shake := 0.0
@@ -175,6 +178,8 @@ func _clear_world() -> void:
 	hud = null
 	hands = null
 	on_foot = false
+	death = {}
+	death_left = 0.0
 	views.clear()
 	people.clear()
 	engines.clear()
@@ -352,6 +357,10 @@ func _watch_speed(dt: float) -> void:
 		if eased == 1:
 			hud.say("Graphics made simpler to keep the game smooth")
 
+## Just died: the view stays there and tells why.
+func seeing_death() -> bool:
+	return death_left > 0.0 and not client.living and death.out
+
 ## Our own view is ready to draw.
 func watching() -> bool:
 	return client != null and hud != null and client.ready_to_show
@@ -405,8 +414,10 @@ func _unhandled_input(e: InputEvent) -> void:
 		hud.toggle_shop()
 	elif code == o.help:
 		hud.show_keys(not hud.keys_shown())
+	elif code == o.tips:
+		hud.toggle_help()
 	elif not client.living:
-		if code == o.fire or code == o.sight:
+		if death_left <= 0.0 and (code == o.fire or code == o.sight):
 			client.ask("watch", {"step": 1 if code == o.fire else -1})
 	elif client.rig.inside:
 		if code == o.shell1:
@@ -466,6 +477,9 @@ func _process(dt: float) -> void:
 		sides_for = client.round_info.number       # look at the enemy's side when a round begins
 		cam_yaw = me.yaw
 		cam_focus = me.pos
+	death_left = maxf(0.0, death_left - dt)
+	if client.living and death.get("out", false) and death_left < DEATH_S - 1.0:
+		death_left = 0.0                   # back in the fight
 	if first() != on_foot:
 		on_foot = first()
 		taps.clear()
@@ -497,6 +511,9 @@ func _process(dt: float) -> void:
 	if client.living:
 		at = rig.at() + shown
 		sight = rig.sight()
+	elif seeing_death():                   # stay with the wreck or the body
+		at = death.pos
+		sight = Defs.FOOT_SIGHT * Defs.sight_scale
 	elif client.walkers.has(client.watch):
 		at = client.walkers[client.watch].man.pos
 		sight = Defs.FOOT_SIGHT * Defs.sight_scale
@@ -652,7 +669,7 @@ func _show(s: TankSim, state: Dictionary, dt: float, offset: Vector3) -> void:
 		if from.distance_to(s.pos) > 0.42:
 			printed[s.id] = s.pos
 			if not client.terrain.ground_at(s.pos.x, s.pos.z) in [Defs.ROCK, Defs.ICE, Defs.SHALLOW]:
-				fx.track_print(s)
+				fx.track_print(s, from.distance_to(s.pos) if from.distance_to(s.pos) < 3.0 else 0.42)
 			ground.crush(s)
 	if state.get("mg", false) and Time.get_ticks_msec() > mg_next.get(s.id, 0):
 		mg_next[s.id] = Time.get_ticks_msec() + 100
@@ -730,6 +747,13 @@ func _camera(dt: float, target: Vector3) -> void:
 		camera.global_transform = Transform3D(look(), target + Vector3.UP * (eye_high + bob) + jolt * 0.05)
 		return
 	camera.fov = 45
+	if seeing_death():                    # near, low, and slowly around it
+		cam_yaw += dt * 0.12
+		var near := 20.0 if death.tank else 8.0
+		var from := target + Vector3.UP + Basis(Vector3.UP, cam_yaw) * Basis(Vector3.RIGHT, -0.42) * Vector3(0, 0, near)
+		from.y = maxf(from.y, client.terrain.height(from.x, from.z) + 1.5)
+		camera.look_at_from_position(from + jolt * 0.5, target + Vector3.UP)
+		return
 	cam_dist = lerpf(cam_dist, cam_goal, minf(1.0, dt * 6))
 	if not hud.typing():
 		cam_yaw += (float(Keys.down("turn_left")) - float(Keys.down("turn_right"))) * dt * 1.6
@@ -824,6 +848,9 @@ func _on_event(kind: String, d: Dictionary) -> void:
 				if at != Vector3.INF:
 					fx.explosion(at + Vector3.UP, 1.4)
 			hud.lost(d)
+		"death":
+			death = d
+			death_left = DEATH_S
 		"killed":
 			if d.pos != Vector3.INF:
 				var v := DriverView.new()

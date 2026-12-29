@@ -13,18 +13,22 @@ PLAY WITH FRIENDS
    Everyone needs the same network version. The menu shows it at the top; if yours is older, get the newest game.
 The host can type the playing time of a round, in minutes. It is 10000 at first, so a round ends when one team is out.
 During a game the host can change it for the next round by typing in the chat: /set round_minutes 20
-Playing alone? Choose some practice players before you host.
+Playing alone? Choose some practice players before you host. They look for you, go around obstacles, repair,
+and fight on foot when their shells or their tank are gone.
 Friends can join at any time: a practice player gives them its place at once.
 
 A MATCH
 - Destroy or knock out the whole enemy team to win the round. If you are out, you wait for the next one.
+- After you lose your tank or are killed, the screen shows for five seconds how it happened and who did it.
 - Before each round you can spend money on armor, power, ammunition, vision and field items.
   Most outside equipment, such as sandbags, side skirts or a camouflage net, can be seen on the tank.
 - You start with a few armor-piercing shells. More shells must be bought. Fuel never runs out.
-- There is no health bar: each hit breaks a part. Shoot tracks to stop a tank, the gun to silence it,
+- Each hit damages a part. The bar above a tank sums it up, and hurt ammunition or fire pull it down most. Shoot tracks to stop a tank, the gun to silence it,
   the engine to pin it, and the ammunition to destroy it.
+- One shell can be enough: send an armor-piercing shell through the ammunition, low in the hull under the turret.
+  Press H to see where it is in every tank, and which sides your gun can pierce.
 - To repair, stop, climb out, and hold the repair key beside the broken part.
-- On foot you have a pistol and grenades that never run out. The pistol hurts only people. A grenade explodes after
+- On foot you have a pistol and grenades that never run out. The pistol hurts only people, your teammates too. A grenade explodes after
   3.5 seconds, kills people close to it and damages tracks and other outside parts of a tank.
   You can be killed by shells, machine guns, pistols, grenades (your own too) and tanks that drive over you.
 - Your team's tanks are painted bright and the enemy's dark. Every tank shows its player's name.
@@ -34,6 +38,7 @@ A MATCH
 
 CONTROLS (change them under Settings)
 The keys that matter now are shown on the right side of the screen, for the tank or for the crewman. F1 hides them.
+H shows how to destroy a tank with one shell.
 
 Everywhere
 W A S D       drive or run           E (hold)     leave or enter the tank

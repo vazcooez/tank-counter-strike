@@ -75,7 +75,7 @@ func _ready() -> void:
 			root.add_child(v)
 			v.build(Defs.TANK_IDS.find(id), true)
 			from = Vector3(-0.95, 0.42, -0.8)
-			env.tonemap_exposure = 0.8
+			env.tonemap_exposure = 0.55
 		else:
 			call(id)
 		frame(from)
@@ -96,7 +96,9 @@ func frame(from: Vector3) -> void:
 		var b: AABB = m.global_transform * m.get_aabb()
 		if m.visible and not (b.size.y > 1.4 and b.size.x < 0.4):      # not the thin antenna
 			for k in 8:
-				pts.append(b.get_endpoint(k))
+				var p := b.get_endpoint(k)
+				p.y = minf(p.y, 2.9 if root.get_child(0) is TankView else 99.0)      # the antenna may leave the picture
+				pts.append(p)
 	var basis := Basis.looking_at(-from.normalized())
 	var lo := Vector2.INF
 	var hi := -Vector2.INF

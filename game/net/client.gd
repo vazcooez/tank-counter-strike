@@ -226,7 +226,14 @@ func _frame(r: Variant, s: Dictionary) -> void:
 		var body: Variant = r.man if r is Walker else r.sim
 		body.pos = Vector3(s.x, terrain.height(s.x, s.z), s.z)
 		if r is Remote:
+			r.state = s
 			r.sim.alive = s.alive
+			r.sim.yaw = s.yaw
+			r.sim.vl = s.speed
+			r.sim.vr = s.speed
+			r.sim.basis = Basis(Vector3.UP, s.yaw)
+		else:
+			r.man.stance = s.stance
 		return
 	var jump: bool = not r.frames.is_empty() and Vector2(r.frames[-1][1].x - s.x, r.frames[-1][1].z - s.z).length() > 15.0
 	if server_tick - r.seen_tick > 15 or jump:

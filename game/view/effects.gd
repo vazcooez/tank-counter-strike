@@ -326,7 +326,7 @@ static func tracer_paint() -> StandardMaterial3D:
 	return _tracer
 
 ## Leave the print of both tracks on the ground. One mesh is reused in a circle, so it never grows.
-func track_print(t: TankSim) -> void:
+func track_print(t: TankSim, gone: float) -> void:
 	if marks == null:
 		marks = MultiMesh.new()
 		marks.transform_format = MultiMesh.TRANSFORM_3D
@@ -348,7 +348,7 @@ func track_print(t: TankSim) -> void:
 		add_child(n)
 	var w: float = t.spec.hull[0]
 	for s: float in [-1.0, 1.0]:
-		marks.set_instance_transform(next_mark, Transform3D(t.basis.scaled_local(Vector3(w * 0.15, 1, 0.42)), t.pos + t.basis * Vector3(s * w * 0.415, 0.05, t.spec.hull[2] * 0.4)))
+		marks.set_instance_transform(next_mark, Transform3D(t.basis.scaled_local(Vector3(w * 0.15, 1, gone + 0.06)), t.pos + t.basis * Vector3(s * w * 0.415, 0.05, t.spec.hull[2] * 0.4 + signf(t.speed()) * gone * 0.5)))
 		next_mark = (next_mark + 1) % marks.instance_count
 		marks.visible_instance_count = maxi(marks.visible_instance_count, next_mark)
 

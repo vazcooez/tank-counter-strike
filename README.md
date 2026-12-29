@@ -1,7 +1,7 @@
 # Tank Counter-Strike
 
 A multiplayer tank battle for Windows: Red against Blue, up to 40 active players on one server.
-There is no health bar. Every hit breaks a part of the tank.
+Every hit damages a part of the tank. A bar above each tank sums up its condition.
 
 Destroy the enemy team to win a round, earn money, and spend it on armor, power, shells and vision. A broken tank is repaired
 by its driver, on foot, under fire. Tanks only see what is really in sight. Friends are painted bright, enemies dark.
@@ -18,6 +18,7 @@ Needs Godot 4.8. Open the `game` folder, or run:
     godot --headless --path game -- --server --map quarry    # a server
     godot --headless --path game -s tests/run_tests.gd       # rules tests
     godot --headless --path game -s tests/round_tests.gd     # rounds, money, shop, repair and admin tests
+    godot --headless --path game -s tests/bot_tests.gd       # computer players find their way on every map
     GODOT=godot game/tests/net_check.sh 40 farmland 50       # server with 40 test players
     LAG="150 2" GODOT=godot game/tests/net_check.sh 10       # the same over a bad connection
     GODOT=godot ./build.sh                                   # packages in dist/

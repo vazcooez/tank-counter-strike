@@ -24,6 +24,7 @@ var font: Font
 var shop: Shop
 var pause_box: PanelContainer
 var options: Options
+var help: Help
 var chat_box: LineEdit
 var chat_team := false
 const STATE := [Style.GOOD, Style.WARN, Style.BAD]
@@ -53,6 +54,9 @@ func _ready() -> void:
 	options.settings = game.settings
 	options.visible = false
 	add_child(options)
+	help = Help.new()
+	help.visible = false
+	add_child(help)
 	chat_box = LineEdit.new()
 	chat_box.max_length = 120
 	chat_box.visible = false
@@ -79,6 +83,7 @@ func _fill_pause() -> void:
 	var teams := Style.row(v, 6)
 	for i in 3:
 		teams.add_child(Style.button(["Red", "Blue", "Watch"][i], 122, func() -> void: game.client.ask("team", {"team": i}); toggle_pause()))
+	v.add_child(Style.button("How to destroy a tank with one shell", 380, func() -> void: toggle_pause(); toggle_help()))
 	v.add_child(Style.button("Settings", 380, func() -> void: toggle_pause(); options.visible = true))
 	v.add_child(Style.button("Leave the server", 380, func() -> void: game._leave("You left the server.")))
 	v.add_child(Style.button("Quit the game", 380, func() -> void: get_tree().root.propagate_notification(NOTIFICATION_WM_CLOSE_REQUEST); get_tree().quit()))
@@ -92,16 +97,23 @@ func typing() -> bool:
 
 ## A window is open, so the mouse belongs to it and not to the gun.
 func modal() -> bool:
-	return paused or shop.visible or options.visible or chat_box.visible
+	return paused or shop.visible or options.visible or help.visible or chat_box.visible
 
 func escape() -> void:
-	if shop.visible or options.visible:
+	if shop.visible or options.visible or help.visible:
 		shop.visible = false
+		help.visible = false
 		options.visible = false
 	elif chat_box.visible:
 		close_chat()
 	else:
 		toggle_pause()
+
+func toggle_help() -> void:
+	if help.visible:
+		help.visible = false
+	elif not modal():
+		help.open(game.client.me.spec if game.client.me.spec else Defs.tank(1))
 
 func can_shop() -> bool:
 	return game.client.living and game.client.rig.inside and game.client.round_info.phase == Defs.BUY
@@ -183,10 +195,10 @@ func killed(d: Dictionary) -> void:
 	var r: Dictionary = game.client.roster
 	var by: String = r.get(d.by, {}).get("name", "")
 	say("%s was killed on foot: %s%s" % [r.get(d.id, {}).get("name", "A driver"), d.why, " (%s)" % by if by and d.by != d.id else ""], Style.team(r.get(d.id, {}).get("team", 0)))
-	if d.id == game.client.my_id:
-		_center("You are out until the next round", Style.BAD, 5.0)
-	elif d.by == game.client.my_id:
-		_center("Enemy driver killed", Style.GOLD)
+	var ours: int = r.get(d.by, {}).get("team", 0)
+	var theirs: int = r.get(d.id, {}).get("team", 1)
+	if d.by == game.client.my_id and d.id != d.by:
+		_center("Enemy driver killed" if ours != theirs else "You killed a teammate", Style.GOLD if ours != theirs else Style.BAD)
 
 func _make_map() -> void:
 	var t: Terrain = game.client.terrain
@@ -242,9 +254,7 @@ func lost(d: Dictionary) -> void:
 	var r: Dictionary = game.client.roster
 	var by: String = r.get(d.by, {}).get("name", "")
 	say("%s: %s%s" % [r.get(d.id, {}).get("name", "A tank"), d.why, " (hit by %s)" % by if by and d.by != d.id else ""], Style.team(r.get(d.id, {}).get("team", 0)))
-	if d.id == game.client.my_id:
-		_center("Your tank is lost", Style.BAD, 5.0)
-	elif d.by == game.client.my_id:
+	if d.by == game.client.my_id and d.id != d.by:
 		_center("Tank destroyed", Style.GOLD, 2.5)
 
 static func _age(list: Array, dt: float) -> void:
@@ -277,7 +287,7 @@ func _process(dt: float) -> void:
 				ghosts.erase(id)
 	if shop.visible and not can_shop():
 		shop.visible = false
-	for b: Control in [shop, pause_box, options]:
+	for b: Control in [shop, pause_box, options, help]:
 		if b.visible:
 			b.position = ((size - b.size) * 0.5).max(Vector2.ZERO)
 	chat_box.position = Vector2(24, size.y - 352)
@@ -314,8 +324,10 @@ func _draw() -> void:
 		_shells(me)
 	elif c.living:
 		_on_foot(c)
-	else:
+	elif game.death_left <= 0.0:
 		_watching(c)
+	if game.death_left > 0.0:
+		_death(c)
 	_score(c)
 	_money(c)
 	_controls(c)
@@ -409,10 +421,45 @@ func _on_foot(c: GameClient) -> void:
 	elif not c.me.alive:
 		_mid(size.y - 130, "Your tank is gone. Fight on with pistol and grenades, or help repair a teammate's tank (hold %s)." % Keys.title("repair"), 16, Color(INK, 0.85))
 
+const REASONS := {"ammunition exploded": "The ammunition exploded", "burned out": "The tank burned out", "abandoned": "You gave up the tank", "run over": "Run over by a tank",
+	"shell": "Hit by a shell", "high-explosive": "Killed by a high-explosive shell", "exploding tank": "Killed by a tank that exploded beside you",
+	"machine gun": "Shot with a machine gun", "pistol": "Shot with a pistol", "pistol, head shot": "Shot in the head with a pistol", "grenade": "Killed by a grenade"}
+
+## Who did it, in the words of the death panel: [before the name, name, after the name].
+static func culprit(d: Dictionary, my_id: int, roster: Dictionary) -> Array:
+	if d.by == my_id:
+		return ["By yourself", "", ""]
+	if not roster.has(d.by):
+		return ["", "", ""]
+	var where: String = "on foot" if d.foot else "in a " + Defs.tank(d.kind).name
+	return ["By ", roster[d.by].name, "  %s, from %d m" % [where, roundi(d.far)]]
+
+## For five seconds: why the tank or the crewman was lost, and by whom.
+func _death(c: GameClient) -> void:
+	var d: Dictionary = game.death
+	var w := 600.0
+	var o := Vector2((size.x - w) * 0.5, size.y - 260 if d.out else 86.0)
+	draw_rect(Rect2(o, Vector2(w, 138 if d.out else 112)), Color(PANEL, 0.88))
+	draw_rect(Rect2(o, Vector2(w, 4)), Style.BAD)
+	_text(o + Vector2(0, 38), "Your tank was destroyed" if d.tank else "You were killed", 26, Style.BAD, HORIZONTAL_ALIGNMENT_CENTER, w)
+	var why: String = REASONS.get(d.why, str(d.why).capitalize())
+	if d.with:
+		why += ", hit by %s %s" % ["an" if d.with[0] in "aeiou" else "a", d.with]
+	_text(o + Vector2(0, 66), why, 18, INK, HORIZONTAL_ALIGNMENT_CENTER, w)
+	var who := culprit(d, c.my_id, c.roster)
+	var team: int = c.roster[d.by].team if who[1] else 0
+	var x := o.x + (w - font.get_string_size("".join(who), HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x) * 0.5
+	for i in 3:
+		_text(Vector2(x, o.y + 94), who[i], 18, Style.team(team) if i == 1 else INK)
+		x += font.get_string_size(who[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+	if d.out:
+		_text(o + Vector2(0, 121), "You will be back in a moment" if c.round_info.phase == Defs.WARMUP else "You are back in the next round", 14, Color(INK, 0.7), HORIZONTAL_ALIGNMENT_CENTER, w)
+	draw_rect(Rect2(o + Vector2(0, 134 if d.out else 108), Vector2(w * game.death_left / game.DEATH_S, 4)), Style.GOLD)
+
 func _watching(c: GameClient) -> void:
 	var row: Dictionary = c.roster.get(c.my_id, {})
 	var y := size.y - 60
-	if c.roster.has(c.watch):
+	if c.roster.has(c.watch) and c.watch != c.my_id:
 		_mid(y, "Watching %s.  %s: next player" % [c.roster[c.watch].name, Keys.title("fire")], 19)
 	if c.spectator():
 		pass
@@ -429,7 +476,8 @@ func _names() -> void:
 			continue
 		var s: TankSim = c.me if mine else c.remotes[id].sim
 		if s.alive and not _hidden(id, s.team, s.pos + Vector3.UP * 1.8):
-			_tag(game.views[id].position, client_name(id), s.team, 15, s.spec.hull[2] * 0.7, 3.0)
+			var whole: float = s.condition() / 100.0 if mine else c.remotes[id].state.get("health", 0.0)
+			_tag(game.views[id].position, client_name(id), s.team, 15, s.spec.hull[2] * 0.7, 3.0, whole)
 	for id: int in game.people:
 		if id != c.my_id:
 			var r: Dictionary = c.roster.get(id, {})
@@ -451,7 +499,7 @@ func client_name(id: int) -> String:
 	return game.client.roster.get(id, {}).get("name", "")
 
 ## A name just above everything at `at` that is `wide` around and `tall` high, from any camera angle.
-func _tag(at: Vector3, text: String, team: int, px: int, wide: float, tall: float) -> void:
+func _tag(at: Vector3, text: String, team: int, px: int, wide: float, tall: float, whole := 0.0) -> void:
 	if game.camera.is_position_behind(at):
 		return
 	var p: Vector2 = game.camera.unproject_position(at + Vector3.UP * tall)
@@ -459,6 +507,11 @@ func _tag(at: Vector3, text: String, team: int, px: int, wide: float, tall: floa
 		p.y = minf(p.y, game.camera.unproject_position(at + Vector3(cos(k * TAU / 8) * wide, tall * 0.75, sin(k * TAU / 8) * wide)).y)
 	p.y -= 7
 	if Rect2(Vector2.ZERO, size).grow(60).has_point(p):
+		if whole > 0.0:                    # its condition; 0 also means that an older server did not tell
+			var bar := Rect2(p + Vector2(-32, -3), Vector2(64, 7))
+			draw_rect(bar.grow(1), Color(0, 0, 0, 0.7))
+			draw_rect(Rect2(bar.position, Vector2(bar.size.x * whole, bar.size.y)), Style.GOOD if whole > 0.6 else (Style.WARN if whole > 0.3 else Style.BAD))
+			p.y -= 8
 		_text(p + Vector2(-120, 0), text, px, Style.team(team), HORIZONTAL_ALIGNMENT_CENTER, 240)
 
 ## Seen from the turret hatch: only the distance, under the aim mark.
@@ -669,6 +722,7 @@ func _controls(c: GameClient) -> void:
 			[t.call("throw"), "Throw at once"], [t.call("jump"), "Jump"], ["Hold " + t.call("crouch"), "Crouch"], [t.call("prone"), "Lie down"], ["Hold " + t.call("walk"), "Walk quietly"],
 			["Hold " + t.call("repair"), "Repair"], ["Hold " + t.call("use"), "Climb in"]]
 	rows.append([t.call("scores"), "Scoreboard"])
+	rows.append([t.call("tips"), "One-shell kills"])
 	rows.append(["Esc", "Menu, settings"])
 	var step := 20.0
 	var o := Vector2(size.x - 264, 84)

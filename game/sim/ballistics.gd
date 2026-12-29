@@ -1,6 +1,10 @@
 class_name Ballistics
 ## Shell flight and what a shell does to the tank it meets.
 
+## Damage of a shell that goes straight through the stored ammunition: an armor-piercing one destroys the tank at once.
+## Tungsten, or an armor-piercing shell against wet stowage, needs a second hit.
+const AMMO_HIT := 130.0
+
 class Shell:
 	var id: int
 	var owner: int
@@ -143,7 +147,12 @@ static func hit_tank(shell: Shell, step: Vector3, tank: TankSim, rng: RandomNumb
 			grown.h = box.h + Vector3.ONE * 0.1        # fragments travel beside the shell
 			var q := _ray_tank(tank, grown, o, d)
 			if not q.is_empty() and q[1] > t and q[0] < t + 3.5:
-				out.parts[box.part] = maxf(out.parts.get(box.part, 0.0), base * soften(tank, box.part))
+				var harm := base
+				if box.part == Defs.AMMO:
+					var straight := _ray_tank(tank, box, o, d)
+					if not straight.is_empty() and straight[1] > t and straight[0] < t + 3.5:
+						harm = AMMO_HIT * (0.7 if shell.type == Defs.TUNGSTEN else 1.0)
+				out.parts[box.part] = maxf(out.parts.get(box.part, 0.0), harm * soften(tank, box.part))
 		return out
 	return out
 
