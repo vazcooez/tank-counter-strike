@@ -77,6 +77,8 @@ var by_id: Dictionary = {}
 var tanks: Array = []              # everything solid: tanks and wrecks
 var shells: Array = []
 var grenades: Array = []
+var team_sees: Array[Dictionary] = [{}, {}]      # what anyone in the team sees, everyone in the team sees: enemy tanks
+var team_men: Array[Dictionary] = [{}, {}]       # and enemies on foot
 var clouds: Array = []             # [pos, seconds left]
 var away: Dictionary = {}          # key -> what a player who dropped out keeps
 var banned: Dictionary = {}        # address -> true
@@ -358,6 +360,9 @@ func _spawn(p: Player) -> void:
 	for q: Player in players.values():
 		q.sees.erase(p.id)
 		q.men.erase(p.id)
+	for t in 2:
+		team_sees[t].erase(p.id)
+		team_men[t].erase(p.id)
 	_hold(p)
 	roster_dirty = true
 
@@ -979,7 +984,7 @@ func _kill_driver(p: Player, why: String) -> void:
 	p.work = []
 	if why:
 		for q: Player in _reachable():
-			net.event.rpc_id(q.peer, "killed", {"id": p.id, "by": p.last_hit_by if by_id.has(p.last_hit_by) else 0, "why": why, "pos": p.rig.driver.pos if (q == p or q.team == p.team or q.men.has(p.id)) else Vector3.INF})
+			net.event.rpc_id(q.peer, "killed", {"id": p.id, "by": p.last_hit_by if by_id.has(p.last_hit_by) else 0, "why": why, "pos": p.rig.driver.pos if _sees_man(q, p) else Vector3.INF})
 	_next_watch(p, 1)
 	roster_dirty = true
 	_check_round()
@@ -1011,9 +1016,10 @@ func _fire(p: Player) -> void:
 	sh.vel = dir * float(s.spec.muzzle_ms)
 	shells.append(sh)
 	p.revealed = REVEAL_S * (0.5 if s.items.has("flash_hider") else 1.0)
-	for q: Player in _reachable():
+	for q: Player in players.values():
 		if q.living() and q.team != p.team:
 			_look(q, p)
+	for q: Player in _reachable():
 		if q == p or _can_see(q, p.id):
 			net.event.rpc_id(q.peer, "shot", {"id": sh.id, "by": s.id, "pos": sh.pos, "vel": sh.vel})
 		elif not q.spectator:
@@ -1053,7 +1059,7 @@ func _man_on_line(p: Player, from: Vector3, dir: Vector3, far: float) -> Player:
 ## Does q see this person on foot?
 func _sees_man(q: Player, p: Player) -> bool:
 	var v := _eyes(q)
-	return q == p or (v != null and (v.team == p.team or v.men.has(p.id)))
+	return q == p or (v != null and (v.team == p.team or team_men[v.team].has(p.id)))
 
 ## The crew's pistol never runs out. It hurts people, and only scratches the paint of a tank.
 func _fire_pistol(p: Player) -> void:
@@ -1081,9 +1087,10 @@ func _fire_pistol(p: Player) -> void:
 		far = (hit.rig.driver.middle() - from).dot(dir)
 		on = 3
 	p.loud = 60
-	for q: Player in _reachable():
+	for q: Player in players.values():
 		if q.living() and q.team != p.team:
 			_look_man(q, p)
+	for q: Player in _reachable():
 		if _sees_man(q, p):
 			net.event.rpc_id(q.peer, "pistol", {"by": p.id, "pos": from, "dir": dir, "far": far, "on": on})
 	if hit:
@@ -1131,9 +1138,10 @@ func _explode(g: Grenade) -> void:
 		hurt[t.id] = parts
 		mine.merge(parts)
 	_blast_people(g.pos + Vector3.UP * 0.2, 9.0, 180.0, g.owner, "grenade", null)
+	var near := _teams_near(g.pos)
 	for q: Player in _reachable():
 		var v := _eyes(q)
-		if q.id != g.owner and not hurt.has(q.id) and (v == null or v.rig.at().distance_to(g.pos) > v.rig.sight()):
+		if q.id != g.owner and not hurt.has(q.id) and (v == null or not near[v.team]):
 			continue
 		var d := {"id": g.id, "result": Defs.HIT_GROUND, "pos": g.pos, "normal": Vector3.UP, "done": true, "he": true, "grenade": true, "target": 0}
 		if hurt.has(q.id) or (q.id == g.owner and mine):
@@ -1244,12 +1252,21 @@ func _hurt(sh: Ballistics.Shell, t: TankSim, parts: Dictionary) -> void:
 	if t.part(Defs.AMMO) == Defs.BROKEN:
 		_lose_tank(victim, "ammunition exploded")
 
+## For each team: is this place in someone's sight range?
+func _teams_near(at: Vector3) -> Array[bool]:
+	var near: Array[bool] = [false, false]
+	for p: Player in players.values():
+		if not near[p.team] and p.living() and p.rig.at().distance_to(at) < p.rig.sight():
+			near[p.team] = true
+	return near
+
 func _tell_impact(sh: Ballistics.Shell, t: TankSim, r: Dictionary) -> void:
+	var near := _teams_near(r.pos)
 	for q: Player in _reachable():
 		var mine := q.id == sh.owner
 		var me := t != null and q.tank == t
-		var view: Player = q if q.living() else by_id.get(q.watch)
-		if not (mine or me or (view and view.rig.at().distance_to(r.pos) < view.rig.sight())):
+		var view := _eyes(q)
+		if not (mine or me or (view and near[view.team])):
 			continue
 		var d := {"id": sh.id, "result": r.result, "pos": r.pos, "normal": r.normal, "done": r.done, "he": sh.type == Defs.HE, "target": t.id if t and (me or mine or _can_see(q, t.id)) else 0}
 		if not r.done:
@@ -1291,7 +1308,7 @@ func _can_see(q: Player, id: int) -> bool:
 	if v == null:
 		return false
 	var other: Player = by_id.get(id)
-	return other != null and (other.team == v.team or v.sees.has(id))
+	return other != null and (other.team == v.team or team_sees[v.team].has(id))
 
 func _hidden(a: Vector3, b: Vector3, but_a: TankSim, but_b: TankSim) -> bool:
 	var ab := b - a
@@ -1322,6 +1339,7 @@ func _tank_reach(q: Player, target: Player) -> float:
 func _look(q: Player, target: Player) -> void:
 	if q.rig.at().distance_to(target.tank.pos) < _tank_reach(q, target) and not _hidden(q.rig.eye(), target.tank.eye(), q.tank, target.tank):
 		q.sees[target.id] = true
+		team_sees[q.team][target.id] = true
 	elif target.tank.alive:                 # a wreck once seen stays on the map
 		q.sees.erase(target.id)
 
@@ -1332,6 +1350,7 @@ func _look_man(q: Player, target: Player) -> void:
 		r *= 0.5
 	if target.living() and not target.rig.inside and q.rig.at().distance_to(man.pos) < minf(r, q.rig.sight()) and not _hidden(q.rig.eye(), man.eye(), q.tank, null):
 		q.men[target.id] = true
+		team_men[q.team][target.id] = true
 	else:
 		q.men.erase(target.id)
 
@@ -1356,6 +1375,13 @@ func _step_vision() -> void:
 				else:
 					q.sees.clear()
 					q.men.clear()
+	for t in 2:
+		team_sees[t].clear()
+		team_men[t].clear()
+	for p: Player in red + blue:
+		if p.living():
+			team_sees[p.team].merge(p.sees)
+			team_men[p.team].merge(p.men)
 
 func _send_snapshots() -> void:
 	var packed := {}
@@ -1388,11 +1414,11 @@ func _send_snapshots() -> void:
 			for id: int in packed:
 				if id == p.id and p.living():
 					continue
-				if by_id[id].team == v.team or v.sees.has(id):
+				if by_id[id].team == v.team or team_sees[v.team].has(id):
 					body.append_array(packed[id])
 					many += 1
 			for id: int in men:
-				if (id != p.id or not p.living()) and (by_id[id].team == v.team or v.men.has(id)):
+				if (id != p.id or not p.living()) and (by_id[id].team == v.team or team_men[v.team].has(id)):
 					people.append_array(men[id])
 		b.encode_u8(11, many)
 		b.append_array(body)
@@ -1400,7 +1426,7 @@ func _send_snapshots() -> void:
 		sent_bytes += b.size() + 40
 		net.snapshot.rpc_id(p.peer, b)
 
-## Once a second: rough places of enemies a teammate sees, and of engines heard nearby.
+## Once a second: rough places of engines heard nearby.
 func _send_intel() -> void:
 	if phase == Defs.MATCH_END:
 		return
@@ -1410,24 +1436,15 @@ func _send_intel() -> void:
 		var v := _eyes(p)
 		if v == null:
 			continue
-		var spots := PackedVector2Array()
 		var noises := PackedVector2Array()
 		for o: Player in players.values():
-			if not o.active or o.team == v.team or not o.tank.alive or v.sees.has(o.id):
+			if not o.active or o.team == v.team or not o.tank.alive or team_sees[v.team].has(o.id):
 				continue
-			var seen := false
-			for f: Player in players.values():
-				if f.team == v.team and f != v and f.living() and f.sees.has(o.id):
-					seen = true
-					break
-			if seen:
-				var at := _rough(o.tank.pos, 20.0)
-				spots.append(Vector2(at.x, at.z))
-			elif absf(o.tank.speed()) > 2.0 and v.rig.at().distance_to(o.tank.pos) < 220.0:
+			if absf(o.tank.speed()) > 2.0 and v.rig.at().distance_to(o.tank.pos) < 220.0:
 				var at := _rough(o.tank.pos, 50.0)
 				noises.append(Vector2(at.x, at.z))
-		if spots.size() + noises.size() > 0:
-			net.event.rpc_id(p.peer, "intel", {"spots": spots, "noises": noises})
+		if noises.size() > 0:
+			net.event.rpc_id(p.peer, "intel", {"spots": PackedVector2Array(), "noises": noises})
 
 func _send_roster() -> void:
 	roster_dirty = false
