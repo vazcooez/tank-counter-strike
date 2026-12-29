@@ -364,6 +364,24 @@ func _init() -> void:
 	s._kill_driver(p(1), "test")
 	check(p(1).watch == 2 and not s._can_see(p(1), 3), "A dead player looks through a teammate's eyes and sees no more than they do")
 
+	print("Told why")
+	server(2, 2)
+	to_round()
+	place(1, 400, 500)
+	place(3, 400, 300)
+	var last := Ballistics.Shell.new()
+	last.owner = 3
+	last.type = Defs.AP
+	s._hurt(last, p(1).tank, {Defs.FUEL: 500.0})
+	check(p(1).tank_hit.by == 3 and p(1).tank_hit.with == "armor-piercing shell" and absf(p(1).tank_hit.far - 200.0) < 1.0 and not p(1).tank_hit.foot, "The player is told who hit the tank, with what and from how far")
+	on_foot(1, 402.3, 500)
+	s._lose_tank(p(1), "burned out")
+	check(not p(1).living() and p(1).last_hit_by == 3 and p(3).kills == 1, "A crewman killed by the exploding tank is told who destroyed it")
+	s._kill_driver(p(2), "test")
+	check(p(1).watch == 1 or p(2).watch == 2, "The last one of a team to die still sees the place")
+	var told := Hud.culprit(p(1).tank_hit, 1, {3: {"name": "Ann"}})
+	check("".join(told) == "By Ann  in a Drover, from 200 m" and Hud.culprit(p(1).tank_hit, 3, {})[0] == "By yourself", "The words name the player, their tank and the distance")
+
 	print("People before computer players")
 	server(20, 20)
 	for q: GameServer.Player in s.players.values():

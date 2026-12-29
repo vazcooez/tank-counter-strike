@@ -56,7 +56,8 @@ class Player:
 	var parts := 0
 	var repairs := 0
 	var losses := 0
-	var last_hit_by := 0
+	var last_hit_by := 0           # who last hurt the crewman on foot
+	var tank_hit := {}             # who last damaged the tank, and with what, see _blame
 	var messages := 0
 	var requests := 0
 	var admin := false
@@ -356,6 +357,7 @@ func _spawn(p: Player) -> void:
 	p.queue.clear()
 	p.respawn_in = 0.0
 	p.last_hit_by = 0
+	p.tank_hit = {}
 	p.work = []
 	p.watch = 0
 	p.sees.clear()
@@ -976,8 +978,7 @@ func _hurt_driver(p: Player, damage: float, why: String, by: int) -> void:
 	p.rig.driver.health -= damage
 	if foe and foe != p:
 		_to(p, "hurt", {"dir": (foe.rig.at() - p.rig.driver.pos).normalized()})
-	if by:
-		p.last_hit_by = by
+	p.last_hit_by = by if by else blast_by
 	if p.rig.driver.health <= 0.0:
 		if foe and foe != p:
 			foe.drivers += 1 if foe.team != p.team else 0
@@ -993,11 +994,21 @@ func _kill_driver(p: Player, why: String) -> void:
 	p.respawn_in = RESPAWN_S
 	p.work = []
 	if why:
+		var foe: Player = by_id.get(p.last_hit_by)
+		_to(p, "death", _blame(foe, "", p.rig.driver.pos).merged({"why": why, "tank": false, "out": true, "pos": p.rig.driver.pos}))
 		for q: Player in _reachable():
 			net.event.rpc_id(q.peer, "killed", {"id": p.id, "by": p.last_hit_by if by_id.has(p.last_hit_by) else 0, "why": why, "pos": p.rig.driver.pos if _sees_man(q, p) else Vector3.INF})
 	_next_watch(p, 1)
 	roster_dirty = true
 	_check_round()
+
+var blast_by := 0                  # who destroyed the tank that is exploding now
+
+## What a player is told about the one who got them.
+func _blame(foe: Player, with: String, at: Vector3) -> Dictionary:
+	if foe == null:
+		return {"by": 0, "with": with, "far": 0.0, "kind": 0, "foot": false}
+	return {"by": foe.id, "with": with, "far": foe.rig.at().distance_to(at), "kind": foe.tank.kind, "foot": not foe.rig.inside}
 
 func _next_watch(p: Player, way: int) -> void:
 	if p.living():
@@ -1007,7 +1018,7 @@ func _next_watch(p: Player, way: int) -> void:
 		if q.living() and (q.team == p.team or p.spectator):
 			ids.append(q.id)
 	ids.sort()
-	p.watch = 0 if ids.is_empty() else ids[posmod(ids.find(p.watch) + way, ids.size())]
+	p.watch = p.id if ids.is_empty() else ids[posmod(ids.find(p.watch) + way, ids.size())]
 
 # --- guns -------------------------------------------------------------------------
 
@@ -1167,7 +1178,7 @@ func _explode(g: Grenade) -> void:
 			parts[part] *= 0.5
 		if parts.is_empty() or (thrower and thrower.team == t.team and thrower.tank != t and not config.friendly_fire):
 			continue
-		_hurt(sh, t, parts)
+		_hurt(sh, t, parts, "grenade")
 		hurt[t.id] = parts
 		mine.merge(parts)
 	_blast_people(g.pos + Vector3.UP * 0.2, 9.0, 180.0, g.owner, "grenade", null)
@@ -1263,7 +1274,7 @@ func _shell_through_people(sh: Ballistics.Shell, dir: Vector3, far: float) -> vo
 		if along >= 0.0 and along <= far and (m - dir * along).length() < 0.6:
 			_hurt_driver(q, 1000.0, "shell", sh.owner)
 
-func _hurt(sh: Ballistics.Shell, t: TankSim, parts: Dictionary) -> void:
+func _hurt(sh: Ballistics.Shell, t: TankSim, parts: Dictionary, with := "") -> void:
 	var victim: Player = by_id.get(t.id)
 	var shooter: Player = by_id.get(sh.owner)
 	if victim == null or parts.is_empty() or not t.alive or phase == Defs.BUY:
@@ -1271,7 +1282,7 @@ func _hurt(sh: Ballistics.Shell, t: TankSim, parts: Dictionary) -> void:
 	var friend: bool = shooter != null and shooter.team == t.team and shooter != victim
 	if friend and not config.friendly_fire:
 		return
-	victim.last_hit_by = sh.owner
+	victim.tank_hit = _blame(shooter, with if with else Defs.SHELL_NAMES[sh.type].to_lower() + " shell", t.pos)
 	for part: int in parts:
 		var before := t.part(part)
 		t.hp[part] = maxf(0.0, t.hp[part] - parts[part])
@@ -1316,7 +1327,7 @@ func _lose_tank(p: Player, why: String) -> void:
 	p.tank.vl = 0.0
 	p.tank.vr = 0.0
 	p.tank.fire_time = -1.0
-	var by: Player = by_id.get(p.last_hit_by)
+	var by: Player = by_id.get(p.tank_hit.get("by", 0))
 	if by and by != p:
 		if by.team != p.team:
 			by.kills += 1
@@ -1325,9 +1336,13 @@ func _lose_tank(p: Player, why: String) -> void:
 			_pay(by, PAY.friend, "teammate destroyed")
 	for q: Player in _reachable():
 		net.event.rpc_id(q.peer, "lost", {"id": p.id, "by": by.id if by else 0, "why": why, "seen": q == p or _can_see(q, p.id)})
+	var info: Dictionary = p.tank_hit if by else _blame(null, "", p.tank.pos)
+	_to(p, "death", info.merged({"why": why, "tank": true, "out": p.rig.inside, "pos": p.tank.pos}))
 	if p.rig.inside:
 		_kill_driver(p, "")
+	blast_by = by.id if by else 0
 	_blast_people(p.tank.pos + Vector3.UP, 9.0, 160.0, 0, "exploding tank", p.tank)
+	blast_by = 0
 	roster_dirty = true
 
 # --- what each player can see -----------------------------------------------------
@@ -1472,7 +1487,7 @@ func _send_intel() -> void:
 		if p.id % 30 != tick % 30:         # once a second each, spread out to keep every step short
 			continue
 		var v := _eyes(p)
-		if v == null:
+		if v == null or not v.living():
 			continue
 		var noises := PackedVector2Array()
 		for o: Player in players.values():
