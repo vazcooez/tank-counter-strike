@@ -13,6 +13,7 @@ PLAY WITH FRIENDS
 The host can type the playing time of a round, in minutes. It is 10000 at first, so a round ends when one team is out.
 During a game the host can change it for the next round by typing in the chat: /set round_minutes 20
 Playing alone? Choose some practice players before you host.
+Friends can join at any time: a practice player gives them its place at once.
 
 A MATCH
 - Destroy or knock out the whole enemy team to win the round. If you are out, you wait for the next one.

@@ -18,6 +18,7 @@ var printed: Dictionary = {}        # tank id -> where it last left a track prin
 var mg_next: Dictionary = {}        # tank id -> time of its next tracer
 var server_pid := -1
 var bots_pid := -1
+var bots_wait: Array = []           # how to start the practice players, until they are started
 var settings := ConfigFile.new()
 const SETTINGS := "user://settings.cfg"
 
@@ -73,6 +74,7 @@ func _notification(what: int) -> void:
 		_stop_server()
 
 func _stop_server() -> void:
+	bots_wait = []
 	for pid in [server_pid, bots_pid]:
 		if pid > 0:
 			OS.kill(pid)
@@ -106,8 +108,8 @@ func _host(map: String, fill: int) -> void:
 		return
 	var word: String = menu.host_settings().get("password", "")
 	var port: String = options.get("port", str(Defs.PORT))
-	if fill > 0:
-		bots_pid = _run(["--practice", "--bots", str(fill), "--map", map, "--first", str(1 - choice_team()), "--connect", "127.0.0.1:" + port] + (["--password", word] if word else []))
+	if fill > 0:                      # they start once this player is in, see _enter
+		bots_wait = ["--practice", "--bots", str(fill), "--map", map, "--first", str(1 - choice_team()), "--connect", "127.0.0.1:" + port] + (["--password", word] if word else [])
 	_join("127.0.0.1:" + port, word)
 	client.set_meta("login", secret)
 
@@ -197,6 +199,9 @@ func _enter() -> void:
 	if client.has_meta("login"):
 		client.ask("chat", {"text": "/login " + client.get_meta("login")})
 		client.remove_meta("login")
+	if bots_wait:
+		bots_pid = _run(bots_wait)
+		bots_wait = []
 	if options.has("autoplay") and bot == null:
 		bot = Bot.new()
 		bot.client = client
