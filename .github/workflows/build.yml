@@ -95,6 +95,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0             # the notes list which releases can play together
       - uses: actions/download-artifact@v4
         with:
           name: packages
@@ -105,4 +107,5 @@ jobs:
           TAG: v0.2.${{ github.run_number }}
         run: |
           gh release view "$TAG" >/dev/null 2>&1 && exit 0
-          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "Tank Counter-Strike $TAG" --notes-file HOW_TO_PLAY.txt --generate-notes
+          ./release_notes.sh "$TAG" > notes.md
+          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "Tank Counter-Strike $TAG (network version $(./release_notes.sh --protocol))" --notes-file notes.md --generate-notes

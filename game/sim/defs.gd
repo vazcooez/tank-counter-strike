@@ -2,6 +2,10 @@ class_name Defs
 ## Shared constants and tank data. The server and every client must agree on these.
 
 const PROTOCOL := 3
+
+## Such as "v0.2.30, network version 3". Games with the same network version can play together.
+static func version() -> String:
+	return "v%s, network version %d" % [ProjectSettings.get_setting("application/config/version", "?"), PROTOCOL]
 const PORT := 27500
 const LAN_PORT := 27499             # answers searches on the local network
 const LAN_ASK := "TANKS-WHO-IS-THERE"
