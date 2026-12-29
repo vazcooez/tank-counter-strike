@@ -46,3 +46,19 @@ sight_blend={
 "type": "float",
 "value": 1.0
 }
+team_picture_now={
+"type": "sampler2D",
+"value": ""
+}
+team_picture_before={
+"type": "sampler2D",
+"value": ""
+}
+team_width={
+"type": "float",
+"value": 0.0
+}
+team_blend={
+"type": "float",
+"value": 1.0
+}

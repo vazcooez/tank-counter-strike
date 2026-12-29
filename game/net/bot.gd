@@ -14,6 +14,8 @@ var calm := 0.0
 var shopped := -1
 var shots := 0
 var results := {}
+var look := 0.0
+var target := 0                   # the enemy tank this player can shoot at
 var seen := {}                    # event name -> count, for the network test
 
 func _ready() -> void:
@@ -50,12 +52,15 @@ func _physics_process(dt: float) -> void:
 	var me := client.me
 	var here := client.rig.at()
 	var foe: TankSim
-	for r: GameClient.Remote in client.remotes.values():
-		if r.sim.team != me.team and r.sim.alive and (foe == null or r.sim.pos.distance_squared_to(here) < foe.pos.distance_squared_to(here)):
-			foe = r.sim
+	look -= dt
+	if look <= 0.0:                      # teammates share what they see: shoot only at what is not behind a hill
+		look = 0.4
+		_choose_target(me, here)
+	if client.remotes.has(target) and client.remotes[target].sim.alive:
+		foe = client.remotes[target].sim
 	var man: DriverSim
 	for w: GameClient.Walker in client.walkers.values():
-		if client.roster.get(w.id, {}).get("team", me.team) != me.team and w.man.pos.distance_to(here) < 200.0:
+		if client.roster.get(w.id, {}).get("team", me.team) != me.team and w.man.pos.distance_to(here) < 200.0 and client.terrain.line_of_sight(client.rig.eye(), w.man.eye()):
 			man = w.man
 	calm = 0.0 if foe or man else calm + dt
 	var hurt := -1
@@ -80,6 +85,11 @@ func _physics_process(dt: float) -> void:
 		think = rng.randf_range(4, 9)
 		var mid := client.terrain.size * 0.5
 		goal = Vector3(mid + rng.randf_range(-120, 120), 0, mid + rng.randf_range(-160, 160))
+		if rng.randf() < 0.4:              # go where a teammate has seen someone
+			for r: GameClient.Remote in client.remotes.values():
+				if r.sim.team != me.team and r.sim.alive:
+					goal = r.sim.pos
+					break
 	var to := goal - me.pos
 	var turn := angle_difference(me.yaw, atan2(-to.x, -to.z))
 	c.steer = clampf(-turn * 2.0, -1, 1)
@@ -106,6 +116,18 @@ func _physics_process(dt: float) -> void:
 		c.smoke = hurt >= 0
 	else:
 		c.aim = me.pos + to.normalized() * 200.0
+
+func _choose_target(me: TankSim, here: Vector3) -> void:
+	target = 0
+	var foes: Array = []
+	for r: GameClient.Remote in client.remotes.values():
+		if r.sim.team != me.team and r.sim.alive and r.sim.pos.distance_to(here) < client.rig.sight() * 1.5:
+			foes.append([r.sim.pos.distance_squared_to(here), r.id])
+	foes.sort()
+	for f: Array in foes.slice(0, 4):
+		if client.terrain.line_of_sight(client.rig.eye(), client.remotes[f[1]].sim.eye()):
+			target = f[1]
+			return
 
 ## On foot: the pistol for people, grenades for people and tanks close by.
 func _fight(c: Dictionary, foe: TankSim, man: DriverSim, dt: float) -> bool:

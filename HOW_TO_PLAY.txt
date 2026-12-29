@@ -28,9 +28,9 @@ A MATCH
   3.5 seconds, kills people close to it and damages tracks and other outside parts of a tank.
   You can be killed by shells, machine guns, pistols, grenades (your own too) and tanks that drive over you.
 - Your team's tanks are painted bright and the enemy's dark. Every tank shows its player's name.
-- Dark ground is out of your sight: too far, or behind a hill, a house or forest. Enemies there are hidden.
+- Your team shares its sight: you see every enemy that you or a living teammate can see, also on the map.
+- Dark ground is out of your team's sight: too far, or behind a hill, a house or forest. Enemies there are hidden.
 - The map turns with your tank: up is where your tank points. N marks north.
-- You only see enemies that you can really see. Teammates' sightings show on the map.
 
 CONTROLS (change them under Settings)
 W A S D       drive or walk          E (hold)     leave or enter the tank

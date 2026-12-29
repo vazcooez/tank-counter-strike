@@ -351,7 +351,16 @@ func _init() -> void:
 	check(p(1).men.has(3), "A driver on foot is seen at 120 m")
 	run(0.5, {3: {"stance": 2}})
 	check(not p(1).men.has(3), "but not when lying down")
-	p(2).sees.clear()
+	run(0.5, {3: {"stance": 0}})
+	check(s._can_see(p(2), 3) == false and s._sees_man(p(2), p(3)) and not p(2).men.has(3), "A teammate far away sees the driver that a teammate sees")
+	run(0.5, {3: {"stance": 2}})
+	p(3).rig.inside = true
+	place(3, 400, 500)
+	run(0.5)
+	check(s._can_see(p(2), 3) and not p(2).sees.has(3) and not s._can_see(p(4), 1) == false, "and the tank, and so does the other team")
+	place(3, 900, 100)
+	run(0.5)
+	check(not s._can_see(p(2), 3), "until nobody in the team sees it")
 	s._kill_driver(p(1), "test")
 	check(p(1).watch == 2 and not s._can_see(p(1), 3), "A dead player looks through a teammate's eyes and sees no more than they do")
 
@@ -444,6 +453,37 @@ func _init() -> void:
 			g.step(Defs.TICK, s.terrain, [])
 		land = land and absf(g.pos.x - 200 - minf(far, 36.0)) < 1.5
 	check(land, "Grenades land where they are aimed, up to 35 m")
+
+	print("Ground the team sees")
+	var hills := Terrain.load_map("farmland")
+	var wide := ceili(hills.size / TeamSight.CELL)
+	var eye := Vector3(500, hills.height(500, 500) + 2.6, 500)
+	var t0 := Time.get_ticks_usec()
+	var cells := TeamSight.spots(hills, eye, 400.0, wide)
+	print("  one teammate takes %.1f ms on a worker thread" % ((Time.get_ticks_usec() - t0) / 1000.0))
+	var same := 0
+	var bright := {}
+	for c in cells:
+		bright[c] = true
+	var tried := 0
+	for k in 2000:
+		var x := 500.0 + s.rng.randf_range(-270, 270)
+		var z := 500.0 + s.rng.randf_range(-270, 270)
+		var true_sight := hills.line_of_sight(eye, Vector3(x, hills.height(x, z) + SightMap.TALL, z))
+		tried += 1
+		same += int(true_sight == bright.has(int(z / TeamSight.CELL) * wide + int(x / TeamSight.CELL)))
+	print("  agrees with the server's rule at %d of %d places" % [same, tried])
+	check(same > tried * 0.88, "Bright ground is where a teammate can see")
+	var team := TeamSight.new()
+	team.terrain = hills
+	team._ready()
+	team._work(1, eye, 400.0)
+	team._work(2, eye + Vector3(100, 0, 0), 400.0)
+	var both := team.lit.count(255)
+	team._work(1, Vector3.ZERO, 0.0)
+	team._work(2, Vector3.ZERO, 0.0)
+	check(both > cells.size() and team.lit.count(255) == 0, "Two see more than one, and nothing stays bright when they are gone")
+	team.free()
 
 	print("Versions")
 	check("network version %d" % Defs.PROTOCOL in Defs.version(), "The game knows its network version")

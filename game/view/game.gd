@@ -10,6 +10,7 @@ var world: Node3D
 var ground: TerrainView
 var fx: Effects
 var sight_map: SightMap
+var team_sight: TeamSight
 var camera: Camera3D
 var views: Dictionary = {}          # tank id -> TankView
 var people: Dictionary = {}         # driver id -> DriverView
@@ -183,6 +184,9 @@ func _enter() -> void:
 	sight_map = SightMap.new()
 	sight_map.terrain = client.terrain
 	world.add_child(sight_map)
+	team_sight = TeamSight.new()
+	team_sight.terrain = client.terrain
+	world.add_child(team_sight)
 	fx = Effects.new()
 	world.add_child(fx)
 	fx.make_sounds()
@@ -457,6 +461,7 @@ func _process(dt: float) -> void:
 	_draw_people(dt, shown)
 	fx.step_grenades(dt, client.terrain, client._others())
 	sight_map.follow(rig.eye() if client.living else eyes + Vector3.UP * 2.6, sight, dt)
+	team_sight.follow(_team_eyes() if sight > 0.0 else {}, dt)
 	fx.listener = camera.global_position if not sighting else eyes
 	fx.focus = rig.at() + Vector3.UP * 1.5 if client.living else Vector3.INF
 	var weather := world.get_node_or_null("Weather")
@@ -470,6 +475,18 @@ func _process(dt: float) -> void:
 	if client.work and tool_sound <= 0.0:
 		tool_sound = randf_range(0.45, 0.8)
 		fx.play("wrench", rig.at(), -2)
+
+## id -> [eye, range] of every living teammate, on foot or in a tank.
+func _team_eyes() -> Dictionary:
+	var eyes := {}
+	var team := client.view_team()
+	for r: GameClient.Remote in client.remotes.values():
+		if r.sim.team == team and r.sim.alive and r.state.get("manned", false) and r.id != client.my_id:
+			eyes[r.id] = [r.sim.eye(), r.sim.spec.sight_m * Defs.sight_scale]      # better or broken optics of others are not known here
+	for w: GameClient.Walker in client.walkers.values():
+		if client.roster.get(w.id, {}).get("team", -1) == team and w.id != client.my_id:
+			eyes[w.id] = [w.man.eye(), w.man.sight()]
+	return eyes
 
 func _command() -> void:
 	var c := Wire.blank_input()
