@@ -19,6 +19,7 @@ var host_password: LineEdit
 var team_buttons: Array[Button] = []
 var tank_buttons: Array[Button] = []
 var options: Options
+var help: Help
 var finder: PacketPeerUDP
 var found: Dictionary = {}          # address -> what the server says about itself
 var next_search := 0.0
@@ -54,6 +55,7 @@ func _ready() -> void:
 	var version := Style.label(Defs.version(), 14, Color(Style.INK, 0.65))
 	version.size_flags_vertical = SIZE_SHRINK_CENTER
 	top.add_child(version)
+	top.add_child(Style.button("One-shell kills", 160, func() -> void: help.open(Defs.tank(choice.tank))))
 	top.add_child(Style.button("Settings", 120, func() -> void: options.visible = true))
 	top.add_child(Style.button("Quit", 100, func() -> void: get_tree().quit()))
 	message = Style.label("Choose a side and a tank, then join a server or host your own.", 17, Style.GOLD)
@@ -125,6 +127,9 @@ func _ready() -> void:
 	over.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(over)
 	over.add_child(options)
+	help = Help.new()
+	help.visible = false
+	over.add_child(help)
 	_pick_team(choice.team)
 	_pick_tank(choice.tank)
 	Options.volume(settings)

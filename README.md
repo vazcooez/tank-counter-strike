@@ -18,6 +18,7 @@ Needs Godot 4.8. Open the `game` folder, or run:
     godot --headless --path game -- --server --map quarry    # a server
     godot --headless --path game -s tests/run_tests.gd       # rules tests
     godot --headless --path game -s tests/round_tests.gd     # rounds, money, shop, repair and admin tests
+    godot --headless --path game -s tests/bot_tests.gd       # computer players find their way on every map
     GODOT=godot game/tests/net_check.sh 40 farmland 50       # server with 40 test players
     LAG="150 2" GODOT=godot game/tests/net_check.sh 10       # the same over a bad connection
     GODOT=godot ./build.sh                                   # packages in dist/

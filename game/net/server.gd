@@ -973,7 +973,7 @@ func _hurt_driver(p: Player, damage: float, why: String, by: int) -> void:
 	if not p.living() or p.rig.inside or phase == Defs.BUY:
 		return
 	var foe: Player = by_id.get(by)
-	if foe and foe != p and foe.team == p.team and not config.friendly_fire:
+	if foe and foe != p and foe.team == p.team and not config.friendly_fire and not why.begins_with("pistol"):      # a pistol hits whoever it is aimed at
 		return
 	p.rig.driver.health -= damage
 	if foe and foe != p:
@@ -1125,8 +1125,7 @@ func _fire_pistol(p: Player) -> void:
 			net.event.rpc_id(q.peer, "pistol", {"by": p.id, "pos": from, "dir": dir, "far": far, "on": on})
 	if hit:
 		var head := zone == DriverSim.HEAD
-		if hit.team != p.team or config.friendly_fire:
-			_to(p, "mg_hit", {"head": head})
+		_to(p, "mg_hit", {"head": head})
 		_hurt_driver(hit, [22.0, 34.0, 140.0][zone], "pistol, head shot" if head else "pistol", p.id)
 
 ## Where q was at the moment the shooter was looking at, so that a shot hits what the shooter saw.

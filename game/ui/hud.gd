@@ -24,6 +24,7 @@ var font: Font
 var shop: Shop
 var pause_box: PanelContainer
 var options: Options
+var help: Help
 var chat_box: LineEdit
 var chat_team := false
 const STATE := [Style.GOOD, Style.WARN, Style.BAD]
@@ -53,6 +54,9 @@ func _ready() -> void:
 	options.settings = game.settings
 	options.visible = false
 	add_child(options)
+	help = Help.new()
+	help.visible = false
+	add_child(help)
 	chat_box = LineEdit.new()
 	chat_box.max_length = 120
 	chat_box.visible = false
@@ -79,6 +83,7 @@ func _fill_pause() -> void:
 	var teams := Style.row(v, 6)
 	for i in 3:
 		teams.add_child(Style.button(["Red", "Blue", "Watch"][i], 122, func() -> void: game.client.ask("team", {"team": i}); toggle_pause()))
+	v.add_child(Style.button("How to destroy a tank with one shell", 380, func() -> void: toggle_pause(); toggle_help()))
 	v.add_child(Style.button("Settings", 380, func() -> void: toggle_pause(); options.visible = true))
 	v.add_child(Style.button("Leave the server", 380, func() -> void: game._leave("You left the server.")))
 	v.add_child(Style.button("Quit the game", 380, func() -> void: get_tree().root.propagate_notification(NOTIFICATION_WM_CLOSE_REQUEST); get_tree().quit()))
@@ -92,16 +97,23 @@ func typing() -> bool:
 
 ## A window is open, so the mouse belongs to it and not to the gun.
 func modal() -> bool:
-	return paused or shop.visible or options.visible or chat_box.visible
+	return paused or shop.visible or options.visible or help.visible or chat_box.visible
 
 func escape() -> void:
-	if shop.visible or options.visible:
+	if shop.visible or options.visible or help.visible:
 		shop.visible = false
+		help.visible = false
 		options.visible = false
 	elif chat_box.visible:
 		close_chat()
 	else:
 		toggle_pause()
+
+func toggle_help() -> void:
+	if help.visible:
+		help.visible = false
+	elif not modal():
+		help.open(game.client.me.spec if game.client.me.spec else Defs.tank(1))
 
 func can_shop() -> bool:
 	return game.client.living and game.client.rig.inside and game.client.round_info.phase == Defs.BUY
@@ -183,8 +195,10 @@ func killed(d: Dictionary) -> void:
 	var r: Dictionary = game.client.roster
 	var by: String = r.get(d.by, {}).get("name", "")
 	say("%s was killed on foot: %s%s" % [r.get(d.id, {}).get("name", "A driver"), d.why, " (%s)" % by if by and d.by != d.id else ""], Style.team(r.get(d.id, {}).get("team", 0)))
+	var ours: int = r.get(d.by, {}).get("team", 0)
+	var theirs: int = r.get(d.id, {}).get("team", 1)
 	if d.by == game.client.my_id and d.id != d.by:
-		_center("Enemy driver killed", Style.GOLD)
+		_center("Enemy driver killed" if ours != theirs else "You killed a teammate", Style.GOLD if ours != theirs else Style.BAD)
 
 func _make_map() -> void:
 	var t: Terrain = game.client.terrain
@@ -273,7 +287,7 @@ func _process(dt: float) -> void:
 				ghosts.erase(id)
 	if shop.visible and not can_shop():
 		shop.visible = false
-	for b: Control in [shop, pause_box, options]:
+	for b: Control in [shop, pause_box, options, help]:
 		if b.visible:
 			b.position = ((size - b.size) * 0.5).max(Vector2.ZERO)
 	chat_box.position = Vector2(24, size.y - 352)
@@ -702,6 +716,7 @@ func _controls(c: GameClient) -> void:
 			[t.call("throw"), "Throw at once"], [t.call("jump"), "Jump"], ["Hold " + t.call("crouch"), "Crouch"], [t.call("prone"), "Lie down"], ["Hold " + t.call("walk"), "Walk quietly"],
 			["Hold " + t.call("repair"), "Repair"], ["Hold " + t.call("use"), "Climb in"]]
 	rows.append([t.call("scores"), "Scoreboard"])
+	rows.append([t.call("tips"), "One-shell kills"])
 	rows.append(["Esc", "Menu, settings"])
 	var step := 20.0
 	var o := Vector2(size.x - 264, 84)

@@ -6,7 +6,7 @@ enum { ALL, TANK, CREW }
 const LIST := [       # action, what it does, standard key, group
 	["forward", "Forward", KEY_W, ALL], ["back", "Back", KEY_S, ALL], ["left", "Left", KEY_A, ALL], ["right", "Right", KEY_D, ALL],
 	["use", "Leave or enter the tank (hold)", KEY_E, ALL], ["shop", "Shop", KEY_B, ALL], ["scores", "Scoreboard (hold)", KEY_TAB, ALL],
-	["chat", "Chat to everyone", KEY_Y, ALL], ["team_chat", "Chat to team", KEY_U, ALL], ["help", "Show or hide the keys", KEY_F1, ALL],
+	["chat", "Chat to everyone", KEY_Y, ALL], ["team_chat", "Chat to team", KEY_U, ALL], ["help", "Show or hide the keys", KEY_F1, ALL], ["tips", "How to destroy a tank with one shell", KEY_H, ALL],
 	["fire", "Fire main gun", -MOUSE_BUTTON_LEFT, TANK], ["mg", "Fire machine gun", KEY_SPACE, TANK], ["sight", "View from the turret", -MOUSE_BUTTON_RIGHT, TANK],
 	["shell1", "Armor-piercing shells", KEY_1, TANK], ["shell2", "High-explosive shells", KEY_2, TANK], ["shell3", "Tungsten shells", KEY_3, TANK],
 	["smoke", "Launch smoke", KEY_G, TANK], ["douse", "Fire extinguisher", KEY_F, TANK],

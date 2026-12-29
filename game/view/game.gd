@@ -414,6 +414,8 @@ func _unhandled_input(e: InputEvent) -> void:
 		hud.toggle_shop()
 	elif code == o.help:
 		hud.show_keys(not hud.keys_shown())
+	elif code == o.tips:
+		hud.toggle_help()
 	elif not client.living:
 		if death_left <= 0.0 and (code == o.fire or code == o.sight):
 			client.ask("watch", {"step": 1 if code == o.fire else -1})

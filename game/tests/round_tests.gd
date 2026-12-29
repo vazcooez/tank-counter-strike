@@ -364,6 +364,29 @@ func _init() -> void:
 	s._kill_driver(p(1), "test")
 	check(p(1).watch == 2 and not s._can_see(p(1), 3), "A dead player looks through a teammate's eyes and sees no more than they do")
 
+	print("One shell")
+	var kills := {}
+	for type: int in [Defs.AP, Defs.TUNGSTEN]:
+		for place_at: String in ["store", "store, wet", "turret"]:
+			var n := 0
+			for _k in 60:
+				var t := TankSim.new()
+				t.setup(1)
+				t.hp.resize(Defs.PARTS)
+				t.hp.fill(100.0)
+				t.alive = true
+				if place_at == "store, wet":
+					t.items["wet_stowage"] = true
+				var one := Ballistics.Shell.new()
+				one.type = type
+				one.pen = Defs.tank(3).pen
+				var box: Dictionary = Ballistics.inner_boxes(t.spec)[2]
+				one.pos = Vector3(-15, 2.0 if place_at == "turret" else box.c.y, box.c.z)
+				var r := Ballistics.hit_tank(one, Vector3(30, 0, 0), t, s.rng)
+				n += int(r.parts.get(Defs.AMMO, 0.0) >= 100.0)
+			kills[[type, place_at]] = n
+	check(kills[[Defs.AP, "store"]] == 60, "An armor-piercing shell straight through the ammunition destroys the tank at once")
+	check(kills[[Defs.TUNGSTEN, "store"]] == 0 and kills[[Defs.AP, "store, wet"]] == 0 and kills[[Defs.AP, "turret"]] == 0, "Tungsten, wet stowage or a hit in the turret does not")
 	print("Told why")
 	server(2, 2)
 	to_round()
@@ -429,10 +452,16 @@ func _init() -> void:
 		run(0.1, {1: at_man})
 	check(not p(3).living() and p(1).drivers == 1, "Three hits kill, and it counts")
 	on_foot(2, 500, 490)
-	for k in 5:
+	for k in 2:
 		run(0.3)
 		run(0.1, {1: {"fire": true, "aim": p(2).rig.driver.middle()}})
-	check(p(2).rig.driver.health == 100.0, "The pistol does not hurt teammates without friendly fire")
+	check(p(2).rig.driver.health == 32.0, "The pistol also hurts teammates, even without friendly fire")
+	had = p(1).money
+	run(0.3)
+	run(0.1, {1: {"fire": true, "aim": p(2).rig.driver.middle()}})
+	check(not p(2).living() and p(1).drivers == 1 and p(1).money <= maxi(0, had - 600) + 1, "Killing a teammate costs $600 and does not count")
+	p(2).rig.driver.alive = true
+	p(2).rig.driver.health = 100.0
 	for k in 40:
 		run(0.3)
 		run(0.1, {1: {"fire": true, "aim": p(4).tank.pos + Vector3.UP}})
