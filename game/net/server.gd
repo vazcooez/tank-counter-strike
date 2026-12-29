@@ -150,7 +150,7 @@ func on_hello(id: int, protocol: int, info: Dictionary) -> void:
 	if players.has(id):
 		return
 	if protocol != Defs.PROTOCOL:
-		_refuse(id, "Your game version does not match this server. Please update the game.")
+		_refuse(id, mismatch(protocol))
 		return
 	if config.password != "" and str(info.get("password", "")).left(100) != config.password:
 		_refuse(id, "This server needs a password, and the one you gave is not right.")
@@ -203,6 +203,10 @@ func on_hello(id: int, protocol: int, info: Dictionary) -> void:
 	_send_own(p)
 	_say_all("%s %s." % [p.name, "is back" if back else "joined"])
 	print("%s %s %s in a %s, money %d" % [p.name, "rejoined" if back else "joined", "to watch" if p.spectator else Defs.TEAMS[p.team], Defs.tank(p.kind).name, p.money])
+
+static func mismatch(theirs: int) -> String:
+	return "Your game has network version %d, but this server has %d (%s). %s" % [theirs, Defs.PROTOCOL, Defs.version().get_slice(",", 0),
+		"Please update your game." if theirs < Defs.PROTOCOL else "The host needs to update the game."]
 
 func _welcome(p: Player) -> Dictionary:
 	return {"id": p.id, "map": terrain.slug, "server": config.name, "sight": config.sight_multiplier, "tanks": config.names("tanks"), "buy": config.buy_seconds}
@@ -1335,4 +1339,4 @@ func _answer_searches() -> void:
 		if ask.size() < 400 or ask.slice(0, Defs.LAN_ASK.length()).get_string_from_ascii() != Defs.LAN_ASK:
 			continue
 		lan.set_dest_address(lan.get_packet_ip(), lan.get_packet_port())
-		lan.put_packet(JSON.stringify({"name": str(config.name).left(60), "port": config.port, "map": terrain.slug, "players": players.size(), "places": config.active_players, "locked": config.password != "", "protocol": Defs.PROTOCOL}).to_utf8_buffer())
+		lan.put_packet(JSON.stringify({"name": str(config.name).left(60), "port": config.port, "map": terrain.slug, "players": players.size(), "places": config.active_players, "locked": config.password != "", "protocol": Defs.PROTOCOL, "version": Defs.version().get_slice(",", 0)}).to_utf8_buffer())

@@ -51,6 +51,9 @@ func _ready() -> void:
 	var title := Style.label("TANK COUNTER-STRIKE", 42)
 	title.size_flags_horizontal = SIZE_EXPAND_FILL
 	top.add_child(title)
+	var version := Style.label(Defs.version(), 14, Color(Style.INK, 0.65))
+	version.size_flags_vertical = SIZE_SHRINK_CENTER
+	top.add_child(version)
 	top.add_child(Style.button("Settings", 120, func() -> void: options.visible = true))
 	top.add_child(Style.button("Quit", 100, func() -> void: get_tree().quit()))
 	message = Style.label("Choose a side and a tank, then join a server or host your own.", 17, Style.GOLD)
@@ -200,7 +203,7 @@ func _list() -> void:
 		var s: Dictionary = found[a]
 		var text := "%s   %s   %d/%d%s" % [str(s.name).left(28), str(s.map).capitalize(), int(s.players), int(s.places), "   password" if s.locked else ""]
 		if int(s.protocol) != Defs.PROTOCOL:
-			text += "   other version"
+			text += "   network version %d, yours is %d" % [int(s.protocol), Defs.PROTOCOL]
 		_server(text, a)
 		shown += 1
 	for r: Array in settings.get_value("server", "recent", []):

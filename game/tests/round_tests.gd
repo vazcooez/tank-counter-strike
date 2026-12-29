@@ -379,6 +379,10 @@ func _init() -> void:
 	s._fill_places()
 	check(not p(41).active and not s._step_in(p(41)), "Among people, places go by arrival")
 
+	print("Versions")
+	check("network version %d" % Defs.PROTOCOL in Defs.version(), "The game knows its network version")
+	check("Please update your game" in GameServer.mismatch(Defs.PROTOCOL - 1) and "The host needs to update" in GameServer.mismatch(Defs.PROTOCOL + 1), "The one with the older game is told to update")
+
 	print("Settings and data")
 	var c := ServerConfig.new()
 	check(c.put("starting_money", "99999") == "" and c.starting_money == 16000, "Settings are kept within limits")
