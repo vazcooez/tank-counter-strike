@@ -13,6 +13,7 @@ var spots: Array = []               # enemies teammates see, roughly: [Vector2, 
 var ghosts: Dictionary = {}         # id -> [pos, team, time left]: where an enemy was last seen
 var hit_mark := 0.0
 var map_image: ImageTexture
+var picture: TankPicture
 var font: Font
 var shop: Shop
 var pause_box: PanelContainer
@@ -32,6 +33,8 @@ func _ready() -> void:
 	var map := MiniMap.new()
 	map.hud = self
 	add_child(map)
+	picture = TankPicture.new()
+	add_child(picture)
 	shop = Shop.new()
 	shop.client = game.client
 	shop.visible = false
@@ -255,7 +258,7 @@ func _process(dt: float) -> void:
 	for b: Control in [shop, pause_box, options]:
 		if b.visible:
 			b.position = ((size - b.size) * 0.5).max(Vector2.ZERO)
-	chat_box.position = Vector2(24, size.y - 330)
+	chat_box.position = Vector2(24, size.y - 352)
 	chat_box.size = Vector2(420, 40)
 	var want := Input.MOUSE_MODE_VISIBLE
 	if not modal() and c.living:
@@ -297,7 +300,7 @@ func _draw() -> void:
 	for f: Array in feed:
 		_text(Vector2(24, y), f[0], 16, Color(f[1], minf(1, f[2])))
 		y += 23
-	y = size.y - 345 - talk.size() * 23
+	y = size.y - 367 - talk.size() * 23
 	for t: Array in talk:
 		var a := minf(1, t[3])
 		_text(Vector2(24, y), t[0] + ":", 16, Color(t[1], a))
@@ -456,36 +459,43 @@ func _aim_marks(me: TankSim) -> void:
 			draw_line(g + d * 5, g + d * 12, Color(0.55, 0.95, 0.5), 2)
 
 func _tank_panel(me: TankSim) -> void:
-	var o := Vector2(24, size.y - 262)
-	draw_rect(Rect2(o, Vector2(330, 238)), PANEL)
+	var o := Vector2(24, size.y - 284)
+	draw_rect(Rect2(o, Vector2(376, 260)), PANEL)
 	_text(o + Vector2(14, 26), "%s, %s" % [me.spec.name, me.spec.role.to_lower()], 17)
-	_text(o + Vector2(14, 224), "%d km/h" % roundi(absf(me.speed()) * 3.6), 20)
+	_text(o + Vector2(262, 26), "%d km/h" % roundi(absf(me.speed()) * 3.6), 17, INK, HORIZONTAL_ALIGNMENT_RIGHT, 100)
 	var own: Dictionary = game.client.own
+	var carried: PackedStringArray = []
 	if own.smoke > 0:
-		_text(o + Vector2(340, 208), "%s  smoke x%d" % [Keys.title("smoke"), own.smoke], 15)
+		carried.append("%s  smoke x%d" % [Keys.title("smoke"), own.smoke])
 	if own.douse > 0:
-		_text(o + Vector2(340, 230), "%s  extinguisher" % Keys.title("douse"), 15)
-	# plan view of the tank
-	var c := o + Vector2(82, 122)
-	var st := func(p: int) -> Color: return STATE[me.part(p)]
-	draw_rect(Rect2(c + Vector2(-42, -62), Vector2(15, 124)), st.call(Defs.TRACK_L))
-	draw_rect(Rect2(c + Vector2(27, -62), Vector2(15, 124)), st.call(Defs.TRACK_R))
-	draw_rect(Rect2(c + Vector2(-24, -58), Vector2(48, 116)), Color(0.2, 0.22, 0.17))
-	draw_rect(Rect2(c + Vector2(-18, 24), Vector2(36, 28)), st.call(Defs.ENGINE))
-	draw_rect(Rect2(c + Vector2(10, 4), Vector2(11, 16)), st.call(Defs.FUEL))
-	draw_rect(Rect2(c + Vector2(-21, -16), Vector2(12, 20)), st.call(Defs.AMMO))
-	draw_set_transform(c + Vector2(0, -4), -me.turret)
-	draw_circle(Vector2.ZERO, 19, Color(0.12, 0.13, 0.1))
-	draw_arc(Vector2.ZERO, 19, 0, TAU, 40, st.call(Defs.RING), 4, true)
-	draw_rect(Rect2(-3.5, -72, 7, 62), st.call(Defs.GUN))
-	draw_rect(Rect2(6, -28, 3, 14), st.call(Defs.MG))
-	draw_circle(Vector2(7, -3), 4.5, st.call(Defs.OPTICS))
+		carried.append("%s  extinguisher" % Keys.title("douse"))
+	if carried:
+		_text(o + Vector2(2, -10), "     ".join(carried), 15)
+	picture.follow(me, me.gear() | (Defs.GEAR_SMOKE if own.smoke > 0 else 0))
+	var half := 112.0
+	var c := o + Vector2(114, 148)
+	draw_texture_rect(picture.get_texture(), Rect2(c - Vector2.ONE * half, Vector2.ONE * half * 2.0), false)
+	# a glow where something is damaged, at the part's true place in the tank
+	var k := half / picture.reach
+	var beat := 0.75 + 0.25 * sin(Time.get_ticks_msec() * 0.006)
+	for box in Ballistics.outer_boxes(me.spec) + Ballistics.inner_boxes(me.spec):
+		if box.part < 0 or me.part(box.part) == Defs.OK:
+			continue
+		if box.turret:
+			draw_set_transform(c + Vector2(0, me.spec.turret_z) * k, -me.turret)
+		else:
+			draw_set_transform(c)
+		var broken := me.part(box.part) == Defs.BROKEN
+		var h := (Vector2(box.h.x, box.h.z) * k).max(Vector2(3.5, 3.5))
+		var r := Rect2(Vector2(box.c.x, box.c.z) * k - h, h * 2.0)
+		for spread: float in [9.0, 4.0]:
+			draw_texture_rect(Effects.puff(), r.grow(spread), false, Color(STATE[me.part(box.part)], beat if broken else 0.65))
 	draw_set_transform(Vector2.ZERO)
 	for i in Defs.PARTS:
-		var y := o.y + 56 + i * 20
-		draw_circle(Vector2(o.x + 172, y - 5), 4.5, STATE[me.part(i)])
+		var y := o.y + 64 + i * 21
+		draw_circle(Vector2(o.x + 224, y - 5), 3.5, STATE[me.part(i)] if me.part(i) else Color(0.55, 0.55, 0.52))
 		var state: String = ["", " damaged", " BROKEN"][me.part(i)]
-		_text(Vector2(o.x + 184, y), Defs.PART_NAMES[i] + state, 13, STATE[me.part(i)] if me.part(i) > 0 else Color(INK, 0.75))
+		_text(Vector2(o.x + 234, y), Defs.PART_NAMES[i] + state, 13, STATE[me.part(i)] if me.part(i) > 0 else Color(INK, 0.75))
 
 func _shells(me: TankSim) -> void:
 	var w := 176.0
