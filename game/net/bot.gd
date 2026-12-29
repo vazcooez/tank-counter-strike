@@ -37,6 +37,7 @@ var stuck := 0.0
 var back := 0.0
 var back_steer := 0.0
 var back_way := -1.0
+var traps: Array = []             # where it got stuck lately
 var last_yaw := 0.0
 var trying := 0.0                 # seconds without getting anywhere
 var tried_from := Vector3.INF
@@ -79,6 +80,7 @@ func _new_round() -> void:
 	known.clear()
 	heard.clear()
 	sweep.clear()
+	traps.clear()
 	way = PackedVector3Array()
 	way_to = Vector3.INF
 	stuck = 0.0
@@ -231,13 +233,13 @@ func _plan_sweep(here: Vector3) -> void:
 func _next(here: Vector3, to: Vector3) -> Vector3:
 	var paths := Paths.of(client.terrain)
 	if way.is_empty() or clock > way_old or Vector2(to.x - way_to.x, to.z - way_to.z).length() > maxf(15.0, here.distance_to(to) * 0.2):
-		way = paths.find(here, to)
+		way = paths.find(here, to, traps)
 		way_to = to
 		way_at = 0
 		way_old = clock + rng.randf_range(8, 14)
 	if way.is_empty():
 		return to
-	while way_at < way.size() - 1 and Vector2(way[way_at].x - here.x, way[way_at].z - here.z).length() < (3.5 if paths.tight[paths.cell(way[way_at]).y * paths.many + paths.cell(way[way_at]).x] else 6.0):
+	while way_at < way.size() - 1 and Vector2(way[way_at].x - here.x, way[way_at].z - here.z).length() < (3.5 if paths.narrow(way[way_at]) else 6.0):
 		way_at += 1
 	for i in range(mini(way_at + 5, way.size() - 1), way_at, -1):      # cut corners where the ground is free
 		if paths.straight(here, way[i]):
@@ -393,14 +395,47 @@ func _drive(c: Dictionary, goal: Vector3, dt: float) -> void:
 			break
 	c.steer = clampf(-turn * 2.0, -1, 1)
 	c.throttle = clampf(1.25 - absf(turn) * 1.1, 0, 1) * slow
+	var paths := Paths.of(client.terrain)
+	if me.speed() > 5.0 and (paths.narrow(me.pos) or paths.narrow(way[way_at])):      # carefully between trees
+		c.throttle = 0.0 if me.speed() > 7.0 else minf(c.throttle, 0.35)
 	stuck = stuck + dt if absf(me.speed()) < 0.4 and absf(angle_difference(last_yaw, me.yaw)) < 0.1 * dt else 0.0
 	last_yaw = me.yaw
 	if stuck > 1.0:                        # against a tree or a wall: roll out of it, mostly straight back
 		stuck = 0.0
-		back = rng.randf_range(1.0, 2.5)
-		back_way = -1.0 if rng.randf() < 0.75 else 1.0
-		back_steer = [-0.7, 0.0, 0.0, 0.7].pick_random()
+		_way_out(me)
+		traps.append(me.pos + fwd * me.half().y * (1.0 if back_way <= 0.0 else -1.0))
+		if traps.size() > 5:
+			traps.pop_front()
 		way = PackedVector3Array()
+
+## Which way is out? Drive a copy of the tank with every pair of pedals, and take what gets farthest.
+func _way_out(me: TankSim) -> void:
+	var others: Array = client.remotes.values().map(func(r: GameClient.Remote) -> TankSim: return r.sim)
+	var trial := TankSim.new()
+	trial.id = me.id
+	trial.spec = me.spec
+	trial.items = me.items
+	trial.kind = me.kind
+	var start := me.save()
+	var arc := clampf(deg_to_rad(me.spec.pivot_dps) * me.spec.hull[0] * 0.43 / (me.spec.speed_kmh[0] / 3.6), 0.05, 0.4)      # swings around one track
+	var best := -1.0
+	for pedals: Vector2 in [Vector2(-1, 0), Vector2(1, 0), Vector2(-1, 1), Vector2(-1, -1), Vector2(1, 1), Vector2(1, -1), Vector2(-arc * 3.0, 1), Vector2(-arc * 3.0, -1), Vector2(arc, 1), Vector2(arc, -1), Vector2(0, 1), Vector2(0, -1)]:
+		trial.restore(start, client.terrain)
+		var moves := 0
+		for k in 45:
+			var was := trial.pos
+			var yaw_was := trial.yaw
+			trial._drive(pedals.x, pedals.y, Defs.TICK, client.terrain, others)
+			if trial.pos != was or trial.yaw != yaw_was:
+				moves = k
+			elif k > 8:
+				break
+		var gain := trial.pos.distance_to(me.pos) + absf(angle_difference(trial.yaw, me.yaw)) * 0.4 + rng.randf() * 0.8
+		if moves > 3 and gain > best:
+			best = gain
+			back_way = pedals.x
+			back_steer = pedals.y
+			back = 0.4 + moves * Defs.TICK
 
 # --- on foot --------------------------------------------------------------------------
 
@@ -447,7 +482,7 @@ func _shoot_it_out(c: Dictionary, man: DriverSim, dt: float) -> void:
 	if far > 40.0:
 		_walk(c, man.pos, dt)
 	elif rng.randf() < dt * 1.2:
-		sway = [-1.0, 0.0, 1.0].pick_random()
+		sway = [-1.0, 0.0, 1.0][rng.randi() % 3]
 	if far <= 40.0:
 		var to := (man.pos - here).normalized()
 		c.steer = -to.z * sway                                  # step aside now and then
@@ -524,7 +559,7 @@ func _walk(c: Dictionary, to: Vector3, dt: float) -> void:
 		stuck = 0.0
 		c.jump = true
 		back = rng.randf_range(0.8, 2.0)
-		back_steer = [-1.0, 1.0].pick_random()
+		back_steer = [-1.0, 1.0][rng.randi() % 2]
 		way = PackedVector3Array()
 
 func _step_to(c: Dictionary, to: Vector3) -> void:

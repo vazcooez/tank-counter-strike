@@ -1,7 +1,7 @@
 # Tank Counter-Strike
 
 A multiplayer tank battle for Windows: Red against Blue, up to 40 active players on one server.
-There is no health bar. Every hit breaks a part of the tank.
+Every hit damages a part of the tank. A bar above each tank sums up its condition.
 
 Destroy the enemy team to win a round, earn money, and spend it on armor, power, shells and vision. A broken tank is repaired
 by its driver, on foot, under fire. Tanks only see what is really in sight. Friends are painted bright, enemies dark.

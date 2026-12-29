@@ -476,7 +476,8 @@ func _names() -> void:
 			continue
 		var s: TankSim = c.me if mine else c.remotes[id].sim
 		if s.alive and not _hidden(id, s.team, s.pos + Vector3.UP * 1.8):
-			_tag(game.views[id].position, client_name(id), s.team, 15, s.spec.hull[2] * 0.7, 3.0)
+			var whole: float = s.condition() / 100.0 if mine else c.remotes[id].state.get("health", 0.0)
+			_tag(game.views[id].position, client_name(id), s.team, 15, s.spec.hull[2] * 0.7, 3.0, whole)
 	for id: int in game.people:
 		if id != c.my_id:
 			var r: Dictionary = c.roster.get(id, {})
@@ -498,7 +499,7 @@ func client_name(id: int) -> String:
 	return game.client.roster.get(id, {}).get("name", "")
 
 ## A name just above everything at `at` that is `wide` around and `tall` high, from any camera angle.
-func _tag(at: Vector3, text: String, team: int, px: int, wide: float, tall: float) -> void:
+func _tag(at: Vector3, text: String, team: int, px: int, wide: float, tall: float, whole := 0.0) -> void:
 	if game.camera.is_position_behind(at):
 		return
 	var p: Vector2 = game.camera.unproject_position(at + Vector3.UP * tall)
@@ -506,6 +507,11 @@ func _tag(at: Vector3, text: String, team: int, px: int, wide: float, tall: floa
 		p.y = minf(p.y, game.camera.unproject_position(at + Vector3(cos(k * TAU / 8) * wide, tall * 0.75, sin(k * TAU / 8) * wide)).y)
 	p.y -= 7
 	if Rect2(Vector2.ZERO, size).grow(60).has_point(p):
+		if whole > 0.0:                    # its condition; 0 also means that an older server did not tell
+			var bar := Rect2(p + Vector2(-32, -3), Vector2(64, 7))
+			draw_rect(bar.grow(1), Color(0, 0, 0, 0.7))
+			draw_rect(Rect2(bar.position, Vector2(bar.size.x * whole, bar.size.y)), Style.GOOD if whole > 0.6 else (Style.WARN if whole > 0.3 else Style.BAD))
+			p.y -= 8
 		_text(p + Vector2(-120, 0), text, px, Style.team(team), HORIZONTAL_ALIGNMENT_CENTER, 240)
 
 ## Seen from the turret hatch: only the distance, under the aim mark.

@@ -669,7 +669,7 @@ func _show(s: TankSim, state: Dictionary, dt: float, offset: Vector3) -> void:
 		if from.distance_to(s.pos) > 0.42:
 			printed[s.id] = s.pos
 			if not client.terrain.ground_at(s.pos.x, s.pos.z) in [Defs.ROCK, Defs.ICE, Defs.SHALLOW]:
-				fx.track_print(s)
+				fx.track_print(s, from.distance_to(s.pos) if from.distance_to(s.pos) < 3.0 else 0.42)
 			ground.crush(s)
 	if state.get("mg", false) and Time.get_ticks_msec() > mg_next.get(s.id, 0):
 		mg_next[s.id] = Time.get_ticks_msec() + 100

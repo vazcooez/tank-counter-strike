@@ -82,7 +82,7 @@ static func pack_other(b: PackedByteArray, r: Rig, mg: bool, size: float, gear :
 	b.encode_s8(o + 11, clampi(roundi(s.speed() * 5.0), -127, 127))
 	# what others can see from outside
 	b.encode_u16(o + 12, s.part(Defs.TRACK_L) | s.part(Defs.TRACK_R) << 2 | s.part(Defs.GUN) << 4 | s.part(Defs.ENGINE) << 6 | int(s.fire_time >= 0.0) << 8 | int(s.alive) << 9
-		| int(r.inside and r.driver.alive) << 10 | int(mg) << 11 | int(s.part(Defs.FUEL) != Defs.OK) << 12)
+		| int(r.inside and r.driver.alive) << 10 | int(mg) << 11 | int(s.part(Defs.FUEL) != Defs.OK) << 12 | (clampi(ceili(s.condition() / 100.0 * 7.0), 1, 7) if s.alive else 0) << 13)
 	b.encode_u16(o + 14, gear)
 
 static func unpack_other(b: PackedByteArray, o: int, size: float) -> Dictionary:
@@ -90,7 +90,7 @@ static func unpack_other(b: PackedByteArray, o: int, size: float) -> Dictionary:
 	return {"id": b.decode_u16(o), "x": b.decode_u16(o + 2) / 65535.0 * size, "z": b.decode_u16(o + 4) / 65535.0 * size, "yaw": b.decode_u16(o + 6) / 65535.0 * TAU,
 		"turret": b.decode_u16(o + 8) / 65535.0 * TAU, "gun": deg_to_rad(b.decode_s8(o + 10)), "speed": b.decode_s8(o + 11) / 5.0,
 		"track_l": f & 3, "track_r": f >> 2 & 3, "gun_state": f >> 4 & 3, "engine": f >> 6 & 3, "burning": f >> 8 & 1 == 1, "alive": f >> 9 & 1 == 1,
-		"manned": f >> 10 & 1 == 1, "mg": f >> 11 & 1 == 1, "leak": f >> 12 & 1 == 1, "gear": b.decode_u16(o + 14)}
+		"manned": f >> 10 & 1 == 1, "mg": f >> 11 & 1 == 1, "leak": f >> 12 & 1 == 1, "health": (f >> 13 & 7) / 7.0, "gear": b.decode_u16(o + 14)}
 
 const MAN_SIZE := 10
 

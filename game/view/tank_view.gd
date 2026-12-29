@@ -84,8 +84,9 @@ func _paint(rolling: bool) -> ShaderMaterial:
 		var m := ShaderMaterial.new()
 		m.shader = load("res://shaders/%s.gdshader" % ("wheels" if rolling else "tank"))
 		var tones: Array = (BRIGHT if friend else DARK)[kind]
-		m.set_shader_parameter("paint", tones[0])
-		m.set_shader_parameter("camo", tones[1])
+		var sun := 0.74 if friend else 1.0      # bright paint must not turn white in the sun
+		m.set_shader_parameter("paint", Color(tones[0].r * sun, tones[0].g * sun, tones[0].b * sun))
+		m.set_shader_parameter("camo", Color(tones[1].r * sun, tones[1].g * sun, tones[1].b * sun))
 		m.set_shader_parameter("dirt", 1.0 if friend else 0.35)      # pale mud would hide the dark paint
 		m.set_shader_parameter("burnt", 0.92 if wrecked else 0.0)
 		_paints[key] = m
@@ -110,8 +111,8 @@ func _model() -> Dictionary:
 		_turret(hull, turret, gun, m.turret_at)
 		_tracks(running, m)
 		m.body = weld(hull)
-		m.turret = weld(turret)
-		m.gun = weld(gun)
+		m.turret = weld(turret, m.turret_at.y)
+		m.gun = weld(gun, m.turret_at.y)
 		m.wheels = weld(running)
 		for n: Node3D in [hull, turret, gun, running]:
 			n.free()
@@ -145,7 +146,7 @@ func _hull(body: Node3D) -> void:
 		_box(body, Vector3(x, shelf, 0), Vector3(track * 1.06, 0.035, l * 0.97), paint)                # fender
 		_box(body, Vector3(x, shelf + 0.13, -hz * 0.80), Vector3(track * 0.5, 0.2, 0.45), paint)       # stowage
 		_cylinder(body, Vector3(x * 0.72, y0 + h * 0.58, -hz * 0.86), 0.09, 0.1, _plain(Color(0.75, 0.75, 0.65), 0.2), Vector3(PI / 2, 0, 0))   # lamp
-		_cylinder(body, Vector3(s * w * 0.2, y1 - 0.08, hz * 0.95), 0.08, 0.7, _plain(Color(0.14, 0.09, 0.07), 0.9), Vector3(PI / 2, 0, 0))     # exhaust
+		_cylinder(body, Vector3(s * w * 0.2, shelf + h * 0.12, hz * 0.93), 0.08, 0.36, _plain(Color(0.14, 0.09, 0.07), 0.9), Vector3(PI / 2, 0, 0))     # exhaust
 		_cylinder(body, Vector3(x, shelf + 0.09, hz * 0.45), 0.06, l * 0.3, _plain(Color(0.2, 0.16, 0.1), 0.9), Vector3(PI / 2, 0, 0))
 	for i in 5:                        # engine grille
 		_box(body, Vector3(0, y1 + 0.012, hz * (0.42 + i * 0.075)), Vector3(w * 0.42, 0.03, 0.07), _plain(Color(0.07, 0.07, 0.06), 0.7))
@@ -246,7 +247,7 @@ func follow(s: TankSim, state: Dictionary, dt: float, offset := Vector3.ZERO, ne
 	if state.get("gear", 0) != gear:
 		_fit(state.gear)
 	turret_node.rotation.y = s.turret
-	gun_node.rotation.x = s.gun if state.gun_state != Defs.BROKEN else -0.16
+	gun_node.rotation.x = maxf(s.gun if state.gun_state != Defs.BROKEN else -0.16, _lowest(s.turret))
 	recoil = move_toward(recoil, 0.0, dt * 0.9)
 	gun_node.position.z = recoil * 0.5
 	var v := s.speed()
@@ -273,6 +274,17 @@ func follow(s: TankSim, state: Dictionary, dt: float, offset := Vector3.ZERO, ne
 	fire.emitting = near and state.burning
 	dust.emitting = near and absf(v) > 2.0
 
+## How far the barrel can sink before it touches the hull below it, for this direction of the turret.
+func _lowest(turn: float) -> float:
+	if spec.traverse_deg < 90:
+		return -0.16
+	var hx: float = spec.hull[0] * 0.49
+	var hz: float = spec.hull[2] * 0.5
+	var deck: float = hz * 0.80 - spec.turret_z if cos(turn) < 0.0 else hz * 0.60 + spec.turret_z      # to where the roof ends
+	var far: float = minf(hx / maxf(absf(sin(turn)), 0.01), deck / maxf(absf(cos(turn)), 0.01))
+	far = minf(far, spec.turret[2] * 0.5 + spec.barrel[0])
+	return -maxf(0.0, atan((spec.turret[1] * 0.5 - spec.barrel[1] * 1.65 - 0.05) / far))
+
 func kick() -> void:
 	recoil = 1.0
 	var a := turret_node.rotation.y
@@ -284,7 +296,7 @@ func _wreck() -> void:
 	_repaint()
 	turret_node.rotation += Vector3(0.12, 0.3, -0.16)
 	turret_node.position += Vector3(0.25, 0.08, 0.1)
-	gun_node.rotation.x = -0.14
+	gun_node.rotation.x = maxf(-0.14, _lowest(turret_node.rotation.y))
 	smoke.emitting = true
 	fire.emitting = true
 	dust.emitting = false
@@ -355,7 +367,7 @@ func _extra(id: String) -> Array:
 			on_turret.position = _model().turret_at
 			on_hull.add_child(on_turret)
 			on_turret = Node3D.new()
-		_extras[key] = [weld(on_hull), weld(on_turret), weld(on_gun)]
+		_extras[key] = [weld(on_hull), weld(on_turret, _model().turret_at.y), weld(on_gun, _model().turret_at.y)]
 		for n: Node3D in [on_hull, on_turret, on_gun]:
 			n.free()
 	return _extras[key]
@@ -464,7 +476,8 @@ func _net(on_turret: Node3D, on_hull: Node3D, tw: float, th: float, tl: float, w
 
 ## Join all parts below `root` into one mesh for tank.gdshader. Color holds a part's own color and
 ## roughness, or alpha 1 where the tank's paint goes; CUSTOM0 is the place within the part, for the pattern.
-static func weld(root: Node3D) -> ArrayMesh:
+## `lift` is how high the piece sits on the tank: the paint shader puts mud low down and keeps the camouflage in one pattern.
+static func weld(root: Node3D, lift := 0.0) -> ArrayMesh:
 	var v := PackedVector3Array()
 	var n := PackedVector3Array()
 	var c := PackedColorArray()
@@ -488,7 +501,7 @@ static func weld(root: Node3D) -> ArrayMesh:
 			var first := v.size()
 			v.append_array(at * points)
 			n.append_array(Transform3D(at.basis.inverse().transposed(), Vector3.ZERO).scaled(Vector3.ONE * (1 - back * 2)) * (a[Mesh.ARRAY_NORMAL] as PackedVector3Array))
-			own.append_array(points.to_byte_array().to_float32_array())
+			own.append_array((at.translated(Vector3.UP * lift) * points).to_byte_array().to_float32_array())
 			var tone := PackedColorArray()
 			tone.resize(points.size())
 			tone.fill(Color(plain.albedo_color, plain.roughness * 0.8) if plain else Color.WHITE)
@@ -557,7 +570,7 @@ func _face(st: SurfaceTool, p: Array) -> void:
 			st.set_color(Color.WHITE)
 			st.add_vertex(v)
 
-## Side profile {z, y}, listed front-bottom, up, back; extruded across x.
+## Side profile {z, y}, listed front-bottom, up, back; extruded across x. The faces look outward.
 func _prism(profile: PackedVector2Array, width: float) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -569,10 +582,10 @@ func _prism(profile: PackedVector2Array, width: float) -> ArrayMesh:
 	var n := a.size()
 	for i in n:
 		var j := (i + 1) % n
-		_face(st, [a[j], b[j], b[i], a[i]])
-	_face(st, a)
-	b.reverse()
+		_face(st, [a[i], b[i], b[j], a[j]])
 	_face(st, b)
+	a.reverse()
+	_face(st, a)
 	return st.commit()
 
 ## Plan outline {x, z} clockwise from above, lofted from y0 to y1 while shrinking.

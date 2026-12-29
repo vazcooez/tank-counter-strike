@@ -97,6 +97,18 @@ func spawn_at(t: Transform3D, terrain: Terrain) -> void:
 func part(i: int) -> int:
 	return Defs.part_state(hp[i])
 
+## Overall condition from 0 to 100 for the bar above the tank. Damage is kept for each part; this only sums it up.
+## Hurt ammunition or a fire can end a tank that is otherwise whole, so they pull the bar down.
+const WORTH: Array[float] = [0.09, 0.09, 0.16, 0.14, 0.07, 0.05, 0.04, 0.14, 0.22]
+func condition() -> float:
+	if not alive:
+		return 0.0
+	var sum := 0.0
+	for i in Defs.PARTS:
+		sum += hp[i] * WORTH[i]
+	sum = minf(sum, hp[Defs.AMMO])
+	return minf(sum, 100.0 * fire_time / Defs.FIRE_S) if fire_time >= 0.0 else sum
+
 func speed() -> float:
 	return (vl + vr) * 0.5
 

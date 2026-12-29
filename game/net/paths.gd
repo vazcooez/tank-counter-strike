@@ -51,6 +51,10 @@ func _init(t: Terrain) -> void:
 func _open(c: Vector2i) -> bool:
 	return grid.is_in_boundsv(c) and not grid.is_point_solid(c)
 
+func narrow(p: Vector3) -> bool:
+	var c := cell(p)
+	return tight[c.y * many + c.x] == 1
+
 func cell(p: Vector3) -> Vector2i:
 	return Vector2i(clampi(int(p.x / step), 0, many - 1), clampi(int(p.z / step), 0, many - 1))
 
@@ -74,10 +78,21 @@ func near(c: Vector2i) -> Vector2i:
 	return c
 
 ## Points from one place to another, or as near as one can get.
-func find(from: Vector3, to: Vector3) -> PackedVector3Array:
+func find(from: Vector3, to: Vector3, avoid: Array = []) -> PackedVector3Array:
 	var out := PackedVector3Array()
+	var was := {}
+	for a: Vector3 in avoid:               # places where this player got stuck cost a lot, for this search only
+		var c := cell(a)
+		for z in range(-1, 2):
+			for x in range(-1, 2):
+				var q := c + Vector2i(x, z)
+				if _open(q) and not was.has(q):
+					was[q] = grid.get_point_weight_scale(q)
+					grid.set_point_weight_scale(q, was[q] + 25.0)
 	for c: Vector2i in grid.get_id_path(near(cell(from)), near(cell(to)), true):
 		out.append(place(c))
+	for q: Vector2i in was:
+		grid.set_point_weight_scale(q, was[q])
 	return out
 
 ## Is there room for a tank all along the straight line?

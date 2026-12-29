@@ -26,6 +26,7 @@ func alone(t: Terrain, kind: int, team: int, slot: int, luck: int) -> Bot:
 	var b := Bot.new()
 	b.client = c
 	b.rng.seed = luck
+	b.turn_of = luck % 2
 	return b
 
 func step(b: Bot, others: Array) -> void:
@@ -42,6 +43,7 @@ func _init() -> void:
 	for m: String in maps if maps else Defs.MAPS:
 		var t := Terrain.load_map(m)
 		var there := 0
+		var walked := 0
 		var still := 0.0
 		var all := 0.0
 		for n in 8:
@@ -49,7 +51,7 @@ func _init() -> void:
 			var goal := t.spawn(1 - n / 4, 7).origin
 			var reached := false
 			var from := b.client.me.pos
-			for k in 30 * 200:
+			for k in 30 * 300:
 				step(b, [b.client.me])
 				if k % 150 == 149:                 # every five seconds
 					all += 1.0
@@ -58,12 +60,13 @@ func _init() -> void:
 						if OS.has_environment("WHERE"):
 							print("%s kind %d t=%d at (%.1f, %.1f) yaw %.0f cmd %.1f %.1f next %s blocked %d up %.2f" % [m, n % 4, k / 30, b.client.me.pos.x, b.client.me.pos.z, rad_to_deg(b.client.me.yaw), b.client.command.throttle, b.client.command.steer, b.way[b.way_at] - b.client.me.pos if b.way.size() else "none", b.client.me._blocked_points(b.client.me.pos, b.client.me.yaw, t), b.client.me.basis.z.y])
 					from = b.client.rig.at()
-				if Vector2(b.client.me.pos.x - goal.x, b.client.me.pos.z - goal.z).length() < 220.0:
+				if Vector2(b.client.rig.at().x - goal.x, b.client.rig.at().z - goal.z).length() < 220.0:
 					reached = true
 					break
 			there += int(reached)
+			walked += int(reached and not b.client.rig.inside)
 			done(b)
-		check(there == 8 and still / all < 0.05, "%s: %d of 8 reach the enemy's side, standing still %.0f%% of the time" % [m, there, 100.0 * still / all])
+		check(there == 8 and walked < 2 and still / all < 0.05, "%s: %d of 8 reach the enemy's side, %d of them on foot, standing still %.0f%% of the time" % [m, there, walked, 100.0 * still / all])
 	print("Deciding")
 	var t := Terrain.load_map("farmland")
 	var c: GameClient

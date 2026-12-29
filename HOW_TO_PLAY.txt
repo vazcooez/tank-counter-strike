@@ -23,7 +23,7 @@ A MATCH
 - Before each round you can spend money on armor, power, ammunition, vision and field items.
   Most outside equipment, such as sandbags, side skirts or a camouflage net, can be seen on the tank.
 - You start with a few armor-piercing shells. More shells must be bought. Fuel never runs out.
-- There is no health bar: each hit breaks a part. Shoot tracks to stop a tank, the gun to silence it,
+- Each hit damages a part. The bar above a tank sums it up, and hurt ammunition or fire pull it down most. Shoot tracks to stop a tank, the gun to silence it,
   the engine to pin it, and the ammunition to destroy it.
 - One shell can be enough: send an armor-piercing shell through the ammunition, low in the hull under the turret.
   Press H to see where it is in every tank, and which sides your gun can pierce.
